@@ -94,3 +94,58 @@ func opened(_ text: String) throws -> Document {
     let again = capture("   ", notebook: "List", today: "2026-12-16", in: document)
     #expect(serialize(again) == newDocumentText)
 }
+
+@Test func doneStaysOnItsPageAndReenterAppendsANewLine() throws {
+    var document = try opened(lines([
+        "Home:",
+        "\tPage 1 @dismissed(2026-12-16):",
+        "\t\t- Old wording @dismissed(2026-12-16)",
+        "\tPage 2 @open:"
+    ]))
+    let old = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    document = markDone(taskID: old.id, today: "2026-12-16", in: document)
+    document = reenter("New wording", notebook: "Home", today: "2026-12-16", in: document)
+    let text = serialize(document)
+    #expect(text.contains("\t\t- Old wording @dismissed(2026-12-16) @done(2026-12-16)"))
+    #expect(text.contains("\t\t- New wording @added(2026-12-16)"))
+    let homePages = pages(of: notebooks(in: document)[0])
+    #expect(directTasks(of: homePages[0]).map(\.text) == ["Old wording"])
+    #expect(directTasks(of: homePages[1]).map(\.text) == ["New wording"])
+}
+
+@Test func returnInsertsASiblingAndPasteDoesNotStampAdded() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let inserted = insertSibling(after: alpha.id, today: "2026-12-16", in: document)
+    document = inserted.document
+    #expect(serialize(document).contains("- Alpha\n\t\t- @added(2026-12-16)"))
+    document = paste("- Beta @waiting(Dana)\nA note", after: alpha.id, in: document)
+    let text = serialize(document)
+    #expect(text.contains("- Beta @waiting(Dana)"))
+    #expect(text.contains("\t\tA note"))
+    #expect(!text.contains("Beta @waiting(Dana) @added"))
+}
+
+@Test func deleteAndNoteAndRename() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t- Beta"]))
+    let home = notebooks(in: document)[0]
+    let alpha = directTasks(of: pages(of: home)[0])[0]
+    document = addNote("A detail", to: alpha.id, in: document)
+    #expect(serialize(document).contains("\t\t\tA detail"))
+    document = replaceTaskText("Alpha revised", taskID: alpha.id, in: document)
+    document = replaceProjectName("House", id: home.id, in: document)
+    #expect(serialize(document).contains("House:"))
+    #expect(serialize(document).contains("- Alpha revised"))
+    document = deleteBlock(id: alpha.id, in: document)
+    #expect(!serialize(document).contains("Alpha"))
+    #expect(serialize(document).contains("- Beta"))
+}
+
+@Test func searchHidesNonMatchingIds() throws {
+    let document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t- Beta"]))
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    let visible = try #require(visibleIDs(in: document, matching: "Beta"))
+    #expect(!visible.contains(tasks[0].id))
+    #expect(visible.contains(tasks[1].id))
+    #expect(visibleIDs(in: document, matching: "  ") == nil)
+}
