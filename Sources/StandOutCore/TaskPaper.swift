@@ -291,3 +291,9 @@ public func writeBack(_ file: OpenedFile) -> String? {
     guard let document = file.document else { return nil }
     return serialize(document)
 }
+
+public func openFile(_ text: String) -> OpenedFile {
+    let parsed = parseTaskPaper(text)
+    guard let document = parsed.document else { return parsed }
+    return OpenedFile(body: .taskpaper(repair(document)))
+}
