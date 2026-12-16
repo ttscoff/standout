@@ -381,13 +381,14 @@ private struct OutlineRowView: View {
                 Text(item.extraTags)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                    .fixedSize()
+                    .lineLimit(1)
                     .onTapGesture(perform: onSelect)
             }
             Spacer(minLength: 0)
             if item.showsReenter {
                 Button("Re-enter", action: onReenter)
                     .controlSize(.small)
+                    .layoutPriority(1)
             }
         }
         .padding(.leading, 12 + CGFloat(item.depth) * 18)
@@ -442,7 +443,7 @@ private struct OutlineTextField: NSViewRepresentable {
         field.cell?.wraps = false
         field.cell?.usesSingleLineMode = true
         field.setContentHuggingPriority(.required, for: .horizontal)
-        field.setContentCompressionResistancePriority(.required, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.focusIfNeeded = { [weak coordinator = context.coordinator] in
             coordinator?.focusOnce()
         }
@@ -466,7 +467,10 @@ private struct OutlineTextField: NSViewRepresentable {
         let font = nsView.font ?? NSFont.systemFont(ofSize: 13)
         let sample = nsView.stringValue.isEmpty ? " " : nsView.stringValue
         let measured = (sample as NSString).size(withAttributes: [.font: font]).width
-        let width = max(ceil(measured) + 8, 28)
+        var width = max(ceil(measured) + 8, 28)
+        if let proposed = proposal.width, proposed.isFinite {
+            width = min(width, max(proposed, 28))
+        }
         let height = max(ceil(nsView.cell?.cellSize.height ?? 18), 18)
         return CGSize(width: width, height: height)
     }
@@ -555,6 +559,9 @@ private struct OutlineTextField: NSViewRepresentable {
                     || commandSelector == #selector(NSText.deleteForward(_:))
                     || commandSelector == #selector(OutlineDeleteCommand.delete(_:)) {
                     guard let delete = self.parent.onDelete else { return false }
+                    let range = textView.selectedRange
+                    let length = (textView.string as NSString).length
+                    guard range.location == 0, range.length == length else { return false }
                     delete()
                     return true
                 }
