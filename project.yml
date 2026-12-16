@@ -1,0 +1,32 @@
+name: StandOut
+options:
+  bundleIdPrefix: com.ttscoff
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  StandOutCore:
+    path: .
+targets:
+  StandOut:
+    type: application
+    platform: macOS
+    sources:
+      - path: StandOut
+    dependencies:
+      - package: StandOutCore
+        product: StandOutCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ttscoff.StandOut
+        PRODUCT_NAME: StandOut
+        PRODUCT_MODULE_NAME: StandOut
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: StandOut/Info.plist
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        ENABLE_APP_SANDBOX: NO
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
