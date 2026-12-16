@@ -56,3 +56,41 @@ func opened(_ text: String) throws -> Document {
         Issue.record("expected raw text")
     }
 }
+
+@Test func openPageKeepsTheThirtiethTaskThenRolls() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:"]))
+    for number in 1...30 {
+        document = capture("Task \(number)", notebook: "Home", today: "2026-12-16", in: document)
+    }
+    let home = try #require(notebooks(in: document).first)
+    #expect(pages(of: home).count == 1)
+    #expect(!hasTag(pages(of: home)[0].tags, "open"))
+    #expect(directTasks(of: pages(of: home)[0]).count == 30)
+    #expect(directTasks(of: pages(of: home)[0]).last?.text == "Task 30")
+    #expect(directTasks(of: pages(of: home)[0]).last?.tags == [Tag(name: "added", value: "2026-12-16")])
+
+    document = capture("Task 31", notebook: "Home", today: "2026-12-16", in: document)
+    let rolled = pages(of: try #require(notebooks(in: document).first))
+    #expect(rolled.map(\.name) == ["Page 1", "Page 2"])
+    #expect(!hasTag(rolled[0].tags, "open"))
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(hasTag(rolled[1].tags, "open"))
+    #expect(directTasks(of: rolled[1]).map(\.text) == ["Task 31"])
+}
+
+@Test func startingAPageEarlyClosesTheOpenPage() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    document = startNewPage(notebook: "Home", in: document)
+    let homePages = pages(of: try #require(notebooks(in: document).first))
+    #expect(homePages.map(\.name) == ["Page 1", "Page 2"])
+    #expect(!hasTag(homePages[0].tags, "open"))
+    #expect(directTasks(of: homePages[0]).map(\.text) == ["Alpha"])
+    #expect(hasTag(homePages[1].tags, "open"))
+    #expect(directTasks(of: homePages[1]).isEmpty)
+}
+
+@Test func captureIgnoresBlankText() throws {
+    let document = try opened(newDocumentText)
+    let again = capture("   ", notebook: "List", today: "2026-12-16", in: document)
+    #expect(serialize(again) == newDocumentText)
+}

@@ -81,3 +81,89 @@ private func repairNotebook(_ notebook: Project) -> Project {
     }
     return notebook
 }
+
+public func outstandingTasks(of project: Project) -> [Task] {
+    directTasks(of: project).filter(isOutstanding)
+}
+
+public func isOutstanding(_ task: Task) -> Bool {
+    !hasTag(task.tags, "done") && !hasTag(task.tags, "dismissed")
+}
+
+public func isActivePage(_ page: Project) -> Bool {
+    !hasTag(page.tags, "dismissed") && !outstandingTasks(of: page).isEmpty
+}
+
+func mapNotebook(named name: String, in document: Document, _ body: (Project) -> Project) -> Document {
+    var didEdit = false
+    var copy = document
+    copy.blocks = copy.blocks.map { block in
+        guard !didEdit, case .project(let notebook) = block, notebook.name == name else { return block }
+        didEdit = true
+        return .project(body(notebook))
+    }
+    return copy
+}
+
+func ensureOpenPage(_ notebook: Project) -> Project {
+    if openPageChildIndex(in: notebook) != nil { return notebook }
+    var notebook = notebook
+    let page = Project(name: nextPageName(pages(of: notebook)), tags: [Tag(name: "open")])
+    notebook.children.append(.project(page))
+    return notebook
+}
+
+func addedTask(_ text: String, today: String) -> Task {
+    Task(text: text, tags: [Tag(name: "added", value: today)])
+}
+
+public func capture(_ text: String, notebook name: String, today: String, in document: Document) -> Document {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return document }
+    let task = addedTask(trimmed, today: today)
+    return mapNotebook(named: name, in: document) { notebook in
+        var notebook = ensureOpenPage(notebook)
+        guard let index = openPageChildIndex(in: notebook),
+              case .project(var page) = notebook.children[index] else { return notebook }
+        if directTasks(of: page).count >= openPageLimit {
+            page.tags.removeAll { $0.name == "open" }
+            notebook.children[index] = .project(page)
+            let fresh = Project(
+                name: nextPageName(pages(of: notebook)),
+                tags: [Tag(name: "open")],
+                children: [.task(task)]
+            )
+            notebook.children.append(.project(fresh))
+        } else {
+            page.children.append(.task(task))
+            if directTasks(of: page).count >= openPageLimit {
+                page.tags.removeAll { $0.name == "open" }
+            }
+            notebook.children[index] = .project(page)
+        }
+        return notebook
+    }
+}
+
+public func startNewPage(notebook name: String, in document: Document) -> Document {
+    mapNotebook(named: name, in: document) { notebook in
+        var notebook = notebook
+        if let index = openPageChildIndex(in: notebook),
+           case .project(var page) = notebook.children[index] {
+            page.tags.removeAll { $0.name == "open" }
+            notebook.children[index] = .project(page)
+        }
+        let page = Project(name: nextPageName(pages(of: notebook)), tags: [Tag(name: "open")])
+        notebook.children.append(.project(page))
+        return notebook
+    }
+}
+
+public func addNotebook(name: String, in document: Document) -> Document {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let notebookName = trimmed.isEmpty ? "Notebook" : trimmed
+    var copy = document
+    let page = Project(name: "Page 1", tags: [Tag(name: "open")])
+    copy.blocks.append(.project(Project(name: notebookName, children: [.project(page)])))
+    return copy
+}
