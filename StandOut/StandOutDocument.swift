@@ -111,6 +111,10 @@ final class StandOutDocument: NSDocument {
         guard let document = state.file.document else { return }
         let stored = fileURL.flatMap { PlaceStore.load(path: $0.path) } ?? state.review
         state.review = startReview(document: document, notebookName: state.caretNotebook, stored: stored)
+        if state.rephrase.isEmpty, let review = state.review, review.phase == .rephrase,
+           let line = offeredLine(document: document, state: review) {
+            state.rephrase = line
+        }
         state.showingReview = true
         rememberPlace()
     }
@@ -128,6 +132,31 @@ final class StandOutDocument: NSDocument {
     func rememberPlace() {
         guard let path = fileURL?.path, let review = state.review else { return }
         PlaceStore.save(path: path, state: review)
+    }
+
+    override func save(
+        to url: URL,
+        ofType typeName: String,
+        for saveOperation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        super.save(to: url, ofType: typeName, for: saveOperation) { error in
+            // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
+            Swift.Task { @MainActor in
+                if error == nil {
+                    self.rememberPlace()
+                }
+                completionHandler(error)
+            }
+        }
+    }
+
+    override nonisolated func presentedItemDidMove(to newURL: URL) {
+        super.presentedItemDidMove(to: newURL)
+        // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
+        Swift.Task { @MainActor in
+            self.rememberPlace()
+        }
     }
 
     override nonisolated func presentedItemDidChange() {
@@ -157,13 +186,26 @@ final class StandOutDocument: NSDocument {
     }
 
     func saveOverDisk() {
-        save(nil)
-        state.showConflict = false
+        guard let url = fileURL else { return }
+        save(to: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper", for: .saveOperation) { error in
+            // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
+            Swift.Task { @MainActor in
+                if let error {
+                    self.presentError(error)
+                } else {
+                    self.state.showConflict = false
+                }
+            }
+        }
     }
 
     func revertFromDisk() {
         guard let url = fileURL else { return }
-        try? revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
-        state.showConflict = false
+        do {
+            try revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
+            state.showConflict = false
+        } catch {
+            presentError(error)
+        }
     }
 }
