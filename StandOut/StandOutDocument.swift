@@ -106,4 +106,64 @@ final class StandOutDocument: NSDocument {
         state.file = OpenedFile(body: .taskpaper(document))
         updateChangeCount(.changeDone)
     }
+
+    func beginReview() {
+        guard let document = state.file.document else { return }
+        let stored = fileURL.flatMap { PlaceStore.load(path: $0.path) } ?? state.review
+        state.review = startReview(document: document, notebookName: state.caretNotebook, stored: stored)
+        state.showingReview = true
+        rememberPlace()
+    }
+
+    func performReview(_ action: ReviewAction) {
+        guard let document = state.file.document, let review = state.review else { return }
+        let update = applyReview(action, to: document, state: review, today: todayStamp())
+        state.file = OpenedFile(body: .taskpaper(update.document))
+        state.review = update.state
+        if update.document != document { updateChangeCount(.changeDone) }
+        if update.ended { state.showingReview = false }
+        rememberPlace()
+    }
+
+    func rememberPlace() {
+        guard let path = fileURL?.path, let review = state.review else { return }
+        PlaceStore.save(path: path, state: review)
+    }
+
+    override nonisolated func presentedItemDidChange() {
+        super.presentedItemDidChange()
+        guard let url = fileURL, let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return }
+        // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
+        Swift.Task { @MainActor in
+            self.handleDisk(text)
+        }
+    }
+
+    private func currentText() -> String {
+        if let text = writeBack(state.file) { return text }
+        if case .raw(let raw) = state.file.body { return raw }
+        return ""
+    }
+
+    func handleDisk(_ text: String) {
+        if text == currentText() { return }
+        switch resolveDiskChange(hasUnsavedEdits: isDocumentEdited) {
+        case .reload:
+            guard let url = fileURL else { return }
+            try? revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
+        case .keep:
+            state.showConflict = true
+        }
+    }
+
+    func saveOverDisk() {
+        save(nil)
+        state.showConflict = false
+    }
+
+    func revertFromDisk() {
+        guard let url = fileURL else { return }
+        try? revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
+        state.showConflict = false
+    }
 }

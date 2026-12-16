@@ -7,7 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B364BAD056A52EDE7C0A882 /* ReviewView.swift */; };
 		32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */; };
+		A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */; };
 		A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACED2496B06BD8A6E9AED91 /* EditorView.swift */; };
 		CB9CF125D802E3ED3CCBD736 /* StandOutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 753024E15A89DFC36695D831 /* StandOutCore */; };
 		EFB401BBEFC691478441523A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3169E6537482DFDB10AFA08 /* AppDelegate.swift */; };
@@ -15,10 +17,12 @@
 
 /* Begin PBXFileReference section */
 		01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandOutDocument.swift; sourceTree = "<group>"; };
+		0B364BAD056A52EDE7C0A882 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		378B3EADE5E87EAC61D527A8 /* StandOut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StandOut.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6BEFED6738B0BDD1BA17CE61 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		8ACED2496B06BD8A6E9AED91 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		8ADC87263B885C25C553E5B4 /* feellike */ = {isa = PBXFileReference; lastKnownFileType = folder; name = feellike; path = .; sourceTree = SOURCE_ROOT; };
+		CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceStore.swift; sourceTree = "<group>"; };
 		D3169E6537482DFDB10AFA08 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -48,6 +52,8 @@
 				D3169E6537482DFDB10AFA08 /* AppDelegate.swift */,
 				8ACED2496B06BD8A6E9AED91 /* EditorView.swift */,
 				6BEFED6738B0BDD1BA17CE61 /* Info.plist */,
+				CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */,
+				0B364BAD056A52EDE7C0A882 /* ReviewView.swift */,
 				01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */,
 			);
 			path = StandOut;
@@ -132,6 +138,8 @@
 			files = (
 				EFB401BBEFC691478441523A /* AppDelegate.swift in Sources */,
 				A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */,
+				A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */,
+				18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */,
 				32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

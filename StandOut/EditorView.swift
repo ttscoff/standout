@@ -14,12 +14,33 @@ struct EditorView: View {
     }
 
     var body: some View {
-        if state.file.document == nil {
-            Text("This file isn't TaskPaper, so StandOut won't change it.")
-                .padding()
-        } else {
-            outline
+        VStack(spacing: 0) {
+            if state.showConflict {
+                conflictBanner
+            }
+            if state.file.document == nil {
+                Text("This file isn't TaskPaper, so StandOut won't change it.")
+                    .padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if state.showingReview, state.review != nil {
+                ReviewView(document: document)
+            } else {
+                outline
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var conflictBanner: some View {
+        HStack(spacing: 12) {
+            Text("This file changed on disk.")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Save", action: document.saveOverDisk)
+            Button("Revert", action: document.revertFromDisk)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.12))
     }
 
     private var searching: Bool {
@@ -66,7 +87,7 @@ struct EditorView: View {
         .searchable(text: $state.search, prompt: "Search")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Review") {}
+                Button("Review", action: document.beginReview)
                 Button("New Page", action: newPage)
                 Button("New Notebook", action: newNotebook)
             }
