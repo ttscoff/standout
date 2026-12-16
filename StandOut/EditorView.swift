@@ -44,6 +44,7 @@ struct EditorView: View {
                                 onSubmit: { submitTask(item.id) },
                                 onPaste: { pasteAfter(item.id, text: $0) },
                                 onDelete: { delete(item.id) },
+                                onResign: { resignFocus(item.id) },
                                 onReenter: { reenter(item) }
                             )
                         }
@@ -103,12 +104,14 @@ struct EditorView: View {
         guard let model = state.file.document else { return }
         switch item.role {
         case .task:
-            guard StandOutCore.task(id: item.id, in: model)?.text != title else { return }
+            guard let existing = StandOutCore.task(id: item.id, in: model) else { return }
+            guard existing.text != title else { return }
             document.editDocument { doc in
                 doc = replaceTaskText(title, taskID: item.id, in: doc)
             }
         case .notebook, .page, .project:
-            guard projectName(id: item.id, in: model) != title else { return }
+            guard let current = projectName(id: item.id, in: model) else { return }
+            guard current != title else { return }
             let previousName = item.notebookName
             document.editDocument { doc in
                 doc = replaceProjectName(title, id: item.id, in: doc)
@@ -138,6 +141,10 @@ struct EditorView: View {
         document.editDocument { doc in
             doc = paste(text, after: id, in: doc)
         }
+    }
+
+    private func resignFocus(_ id: UUID) {
+        if focusedID == id { focusedID = nil }
     }
 
     private func delete(_ id: UUID) {
@@ -328,6 +335,7 @@ private struct OutlineRowView: View {
     let onSubmit: () -> Void
     let onPaste: (String) -> Void
     let onDelete: () -> Void
+    let onResign: () -> Void
     let onReenter: () -> Void
 
     var body: some View {
@@ -352,7 +360,9 @@ private struct OutlineRowView: View {
                     onFocus: onSelect,
                     onCommit: onCommit,
                     onSubmit: item.role == .task ? onSubmit : nil,
-                    onMultilinePaste: item.role == .task ? onPaste : nil
+                    onMultilinePaste: item.role == .task ? onPaste : nil,
+                    onDelete: item.role == .task ? onDelete : nil,
+                    onResign: onResign
                 )
             } else {
                 Text(item.title.isEmpty ? " " : item.title)
@@ -412,6 +422,8 @@ private struct OutlineTextField: NSViewRepresentable {
     var onCommit: (String) -> Void
     var onSubmit: (() -> Void)?
     var onMultilinePaste: ((String) -> Void)?
+    var onDelete: (() -> Void)?
+    var onResign: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -432,7 +444,7 @@ private struct OutlineTextField: NSViewRepresentable {
         field.setContentHuggingPriority(.required, for: .horizontal)
         field.setContentCompressionResistancePriority(.required, for: .horizontal)
         field.focusIfNeeded = { [weak coordinator = context.coordinator] in
-            coordinator?.focusIfWanted()
+            coordinator?.focusOnce()
         }
         context.coordinator.field = field
         context.coordinator.apply(self, to: field)
@@ -443,7 +455,11 @@ private struct OutlineTextField: NSViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.field = field
         context.coordinator.apply(self, to: field)
-        context.coordinator.focusIfWanted()
+        if focused {
+            context.coordinator.focusOnce()
+        } else {
+            context.coordinator.appliedFocus = false
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
@@ -459,15 +475,18 @@ private struct OutlineTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: OutlineTextField
         weak var field: NSTextField?
+        var appliedFocus = false
         private var applying = false
 
         init(_ parent: OutlineTextField) {
             self.parent = parent
         }
 
-        func focusIfWanted() {
-            guard parent.focused, let field, let window = field.window else { return }
+        func focusOnce() {
+            guard parent.focused, !appliedFocus else { return }
+            guard let field, let window = field.window else { return }
             let editor = field.currentEditor()
+            appliedFocus = true
             if window.firstResponder !== field, window.firstResponder !== editor {
                 window.makeFirstResponder(field)
             }
@@ -504,11 +523,20 @@ private struct OutlineTextField: NSViewRepresentable {
         }
 
         nonisolated func controlTextDidChange(_ obj: Notification) {
-            // AppKit delivers this on the main thread; assumeIsolated checks that.
             nonisolated(unsafe) let obj = obj
             MainActor.assumeIsolated {
                 guard !self.applying, let field = obj.object as? NSTextField else { return }
-                self.parent.onCommit(field.stringValue)
+                field.invalidateIntrinsicContentSize()
+            }
+        }
+
+        nonisolated func controlTextDidEndEditing(_ obj: Notification) {
+            nonisolated(unsafe) let obj = obj
+            MainActor.assumeIsolated {
+                if let field = obj.object as? NSTextField {
+                    self.parent.onCommit(field.stringValue)
+                }
+                self.parent.onResign()
             }
         }
 
@@ -521,6 +549,13 @@ private struct OutlineTextField: NSViewRepresentable {
                 if commandSelector == #selector(NSText.insertNewline(_:)) {
                     self.parent.onCommit(textView.string)
                     self.parent.onSubmit?()
+                    return true
+                }
+                if commandSelector == #selector(NSText.deleteBackward(_:))
+                    || commandSelector == #selector(NSText.deleteForward(_:))
+                    || commandSelector == #selector(OutlineDeleteCommand.delete(_:)) {
+                    guard let delete = self.parent.onDelete else { return false }
+                    delete()
                     return true
                 }
                 if commandSelector == #selector(NSText.paste(_:)) {
@@ -537,6 +572,10 @@ private struct OutlineTextField: NSViewRepresentable {
     }
 }
 
+@objc private protocol OutlineDeleteCommand {
+    func delete(_ sender: Any?)
+}
+
 private final class FocusOnWindowField: NSTextField {
     var focusIfNeeded: (() -> Void)?
 
@@ -548,12 +587,12 @@ private final class FocusOnWindowField: NSTextField {
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         guard became else { return false }
-        // AppKit selects the whole title when a field becomes first responder.
-        // Put the caret at the end so typing continues the line.
         let field = self
         DispatchQueue.main.async {
             guard let editor = field.currentEditor() as? NSTextView else { return }
-            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            let length = (editor.string as NSString).length
+            guard length > 0, editor.selectedRange == NSRange(location: 0, length: length) else { return }
+            editor.setSelectedRange(NSRange(location: length, length: 0))
         }
         return true
     }
