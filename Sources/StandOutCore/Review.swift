@@ -344,3 +344,34 @@ public func applyReview(
         return unchanged(document, state)
     }
 }
+
+public enum DiskChange: Equatable {
+    case reload
+    case keep
+}
+
+public func resolveDiskChange(hasUnsavedEdits: Bool) -> DiskChange {
+    hasUnsavedEdits ? .keep : .reload
+}
+
+public struct SaveAttempt: Equatable {
+    public var written: Bool
+    public var error: String?
+
+    public init(written: Bool, error: String?) {
+        self.written = written
+        self.error = error
+    }
+}
+
+public func save(file: OpenedFile, write: (String) throws -> Void) -> SaveAttempt {
+    guard let text = writeBack(file) else {
+        return SaveAttempt(written: false, error: nil)
+    }
+    do {
+        try write(text)
+        return SaveAttempt(written: true, error: nil)
+    } catch {
+        return SaveAttempt(written: false, error: String(describing: error))
+    }
+}
