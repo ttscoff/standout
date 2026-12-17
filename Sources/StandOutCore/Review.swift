@@ -112,9 +112,6 @@ extension ReviewState {
 }
 
 public enum ReviewAction: Equatable {
-    case read
-    case standsOut
-    case keepGoing
     case open(UUID)
     case back
     case nothingStandsOut
@@ -448,7 +445,7 @@ public func applyReview(
         }
         let updated = addNote(text, to: state.taskIDs[state.currentIndex], in: document)
         return ReviewUpdate(document: updated, state: state, ended: false)
-    case .read, .standsOut, .keepGoing, .capture, .end:
+    case .capture, .end:
         return unchanged(document, state)
     }
 }
