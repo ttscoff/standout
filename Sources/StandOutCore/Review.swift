@@ -19,6 +19,7 @@ public struct ReviewState: Codable, Equatable {
     public var passed: [Int]
     public var lapStart: Int
     public var finishedSomething: Bool
+    public var notebookID: UUID?
 
     public init(
         notebookName: String,
@@ -30,7 +31,8 @@ public struct ReviewState: Codable, Equatable {
         currentIndex: Int,
         passed: [Int],
         lapStart: Int,
-        finishedSomething: Bool
+        finishedSomething: Bool,
+        notebookID: UUID? = nil
     ) {
         self.notebookName = notebookName
         self.pageIndex = pageIndex
@@ -42,9 +44,10 @@ public struct ReviewState: Codable, Equatable {
         self.passed = passed
         self.lapStart = lapStart
         self.finishedSomething = finishedSomething
+        self.notebookID = notebookID
     }
 
-    public static func clear(notebook: String) -> ReviewState {
+    public static func clear(notebook: String, notebookID: UUID? = nil) -> ReviewState {
         ReviewState(
             notebookName: notebook,
             pageIndex: -1,
@@ -55,8 +58,55 @@ public struct ReviewState: Codable, Equatable {
             currentIndex: 0,
             passed: [],
             lapStart: 0,
-            finishedSomething: false
+            finishedSomething: false,
+            notebookID: notebookID
         )
+    }
+}
+
+extension ReviewState {
+    private enum CodingKeys: String, CodingKey {
+        case notebookName
+        case pageIndex
+        case pageName
+        case phase
+        case taskIDs
+        case lines
+        case currentIndex
+        case passed
+        case lapStart
+        case finishedSomething
+        case notebookID
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        notebookName = try container.decode(String.self, forKey: .notebookName)
+        pageIndex = try container.decode(Int.self, forKey: .pageIndex)
+        pageName = try container.decode(String.self, forKey: .pageName)
+        phase = try container.decode(ReviewPhase.self, forKey: .phase)
+        taskIDs = try container.decode([UUID].self, forKey: .taskIDs)
+        lines = try container.decode([String].self, forKey: .lines)
+        currentIndex = try container.decode(Int.self, forKey: .currentIndex)
+        passed = try container.decode([Int].self, forKey: .passed)
+        lapStart = try container.decode(Int.self, forKey: .lapStart)
+        finishedSomething = try container.decode(Bool.self, forKey: .finishedSomething)
+        notebookID = try container.decodeIfPresent(UUID.self, forKey: .notebookID)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(notebookName, forKey: .notebookName)
+        try container.encode(pageIndex, forKey: .pageIndex)
+        try container.encode(pageName, forKey: .pageName)
+        try container.encode(phase, forKey: .phase)
+        try container.encode(taskIDs, forKey: .taskIDs)
+        try container.encode(lines, forKey: .lines)
+        try container.encode(currentIndex, forKey: .currentIndex)
+        try container.encode(passed, forKey: .passed)
+        try container.encode(lapStart, forKey: .lapStart)
+        try container.encode(finishedSomething, forKey: .finishedSomething)
+        try container.encodeIfPresent(notebookID, forKey: .notebookID)
     }
 }
 
@@ -89,6 +139,13 @@ func notebook(named name: String, in document: Document) -> Project? {
     notebooks(in: document).first { $0.name == name }
 }
 
+func notebook(id: UUID?, named name: String, in document: Document) -> Project? {
+    if let id, let match = notebooks(in: document).first(where: { $0.id == id }) {
+        return match
+    }
+    return notebook(named: name, in: document)
+}
+
 func page(in notebook: Project, index: Int) -> Project? {
     let found = pages(of: notebook)
     guard found.indices.contains(index) else { return nil }
@@ -119,7 +176,8 @@ func arrival(notebook: Project, notebookName: String, pageIndex: Int) -> ReviewS
         currentIndex: 0,
         passed: [],
         lapStart: 0,
-        finishedSomething: false
+        finishedSomething: false,
+        notebookID: notebook.id
     )
 }
 
@@ -131,20 +189,40 @@ func rebound(_ stored: ReviewState, notebook: Project) -> ReviewState? {
     guard lines == stored.lines else { return nil }
     var state = stored
     state.taskIDs = tasks.map(\.id)
+    state.notebookID = notebook.id
     return state
 }
 
 public func startReview(document: Document, notebookName: String?, stored: ReviewState?) -> ReviewState {
+    startReview(document: document, notebookID: nil, notebookName: notebookName, stored: stored)
+}
+
+public func startReview(
+    document: Document,
+    notebookID: UUID?,
+    notebookName: String?,
+    stored: ReviewState?
+) -> ReviewState {
     let known = notebooks(in: document)
-    let resolved = notebookName.flatMap { name in known.contains { $0.name == name } ? name : nil } ?? known.first?.name
-    guard let resolved, let notebook = notebook(named: resolved, in: document) else {
-        return .clear(notebook: resolved ?? "")
+    let selected: Project?
+    let resolvedName: String?
+    if let notebookID, let match = known.first(where: { $0.id == notebookID }) {
+        selected = match
+        resolvedName = match.name
+    } else {
+        resolvedName = notebookName.flatMap { name in known.contains { $0.name == name } ? name : nil } ?? known.first?.name
+        selected = resolvedName.flatMap { notebook(named: $0, in: document) }
     }
-    if let stored, stored.notebookName == resolved, let resumed = rebound(stored, notebook: notebook) {
+    guard let resolvedName, let notebook = selected else {
+        return .clear(notebook: resolvedName ?? "")
+    }
+    if let stored, stored.notebookName == notebook.name, let resumed = rebound(stored, notebook: notebook) {
         return resumed
     }
-    guard let index = firstActiveIndex(in: notebook) else { return .clear(notebook: resolved) }
-    return arrival(notebook: notebook, notebookName: resolved, pageIndex: index)
+    guard let index = firstActiveIndex(in: notebook) else {
+        return .clear(notebook: resolvedName, notebookID: notebook.id)
+    }
+    return arrival(notebook: notebook, notebookName: resolvedName, pageIndex: index)
 }
 
 public func canAnswer(_ state: ReviewState, index: Int) -> Bool {
@@ -162,14 +240,18 @@ private func unchanged(_ document: Document, _ state: ReviewState) -> ReviewUpda
     ReviewUpdate(document: document, state: state, ended: false)
 }
 
-private func moveOn(document: Document, notebookName: String, after index: Int) -> ReviewUpdate {
-    guard let notebook = notebook(named: notebookName, in: document),
+private func moveOn(document: Document, state: ReviewState, after index: Int) -> ReviewUpdate {
+    guard let notebook = notebook(id: state.notebookID, named: state.notebookName, in: document),
           let next = nextActiveIndex(in: notebook, after: index) else {
-        return ReviewUpdate(document: document, state: .clear(notebook: notebookName), ended: false)
+        return ReviewUpdate(
+            document: document,
+            state: .clear(notebook: state.notebookName, notebookID: state.notebookID),
+            ended: false
+        )
     }
     return ReviewUpdate(
         document: document,
-        state: arrival(notebook: notebook, notebookName: notebookName, pageIndex: next),
+        state: arrival(notebook: notebook, notebookName: notebook.name, pageIndex: next),
         ended: false
     )
 }
@@ -177,16 +259,32 @@ private func moveOn(document: Document, notebookName: String, after index: Int) 
 private func endVisit(document: Document, state: ReviewState, today: String) -> ReviewUpdate {
     var document = document
     if !state.finishedSomething,
-       let notebook = notebook(named: state.notebookName, in: document),
+       let notebook = notebook(id: state.notebookID, named: state.notebookName, in: document),
        let page = page(in: notebook, index: state.pageIndex),
        !hasTag(page.tags, "open") {
-        document = dismissPage(notebook: state.notebookName, pageIndex: state.pageIndex, today: today, in: document)
+        document = dismissPage(
+            notebook: state.notebookName,
+            notebookID: notebook.id,
+            pageIndex: state.pageIndex,
+            today: today,
+            in: document
+        )
     }
-    return moveOn(document: document, notebookName: state.notebookName, after: state.pageIndex)
+    return moveOn(document: document, state: state, after: state.pageIndex)
 }
 
 public func dismissPage(notebook name: String, pageIndex: Int, today: String, in document: Document) -> Document {
-    mapNotebook(named: name, in: document) { notebook in
+    dismissPage(notebook: name, notebookID: nil, pageIndex: pageIndex, today: today, in: document)
+}
+
+func dismissPage(
+    notebook name: String,
+    notebookID: UUID?,
+    pageIndex: Int,
+    today: String,
+    in document: Document
+) -> Document {
+    mapNotebook(named: name, id: notebookID, in: document) { notebook in
         var notebook = notebook
         let projectIndexes = notebook.children.indices.filter {
             if case .project = notebook.children[$0] { return true }
@@ -211,13 +309,17 @@ private func continueAfterFinish(
     state: ReviewState,
     oldIDs: [UUID]
 ) -> ReviewUpdate {
-    guard let notebook = notebook(named: state.notebookName, in: document),
+    guard let notebook = notebook(id: state.notebookID, named: state.notebookName, in: document),
           let page = page(in: notebook, index: state.pageIndex) else {
-        return ReviewUpdate(document: document, state: .clear(notebook: state.notebookName), ended: false)
+        return ReviewUpdate(
+            document: document,
+            state: .clear(notebook: state.notebookName, notebookID: state.notebookID),
+            ended: false
+        )
     }
     let tasks = outstandingTasks(of: page)
     if tasks.isEmpty {
-        return moveOn(document: document, notebookName: state.notebookName, after: state.pageIndex)
+        return moveOn(document: document, state: state, after: state.pageIndex)
     }
     let later = oldIDs.dropFirst(state.currentIndex + 1)
     let nextID = later.first { id in tasks.contains { $0.id == id } } ?? tasks[0].id
@@ -247,7 +349,13 @@ private func finishCurrent(
     if let replacement {
         let trimmed = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            document = capture(trimmed, notebook: state.notebookName, today: today, in: document)
+            document = capture(
+                trimmed,
+                notebook: state.notebookName,
+                notebookID: state.notebookID,
+                today: today,
+                in: document
+            )
         }
     }
     return continueAfterFinish(document: document, state: state, oldIDs: oldIDs)
@@ -259,9 +367,9 @@ private func captureDuringReview(
     state: ReviewState,
     today: String
 ) -> ReviewUpdate {
-    let updated = capture(text, notebook: state.notebookName, today: today, in: document)
+    let updated = capture(text, notebook: state.notebookName, notebookID: state.notebookID, today: today, in: document)
     guard state.phase != .clear,
-          let notebook = notebook(named: state.notebookName, in: updated),
+          let notebook = notebook(id: state.notebookID, named: state.notebookName, in: updated),
           let page = page(in: notebook, index: state.pageIndex) else {
         return ReviewUpdate(document: updated, state: state, ended: false)
     }

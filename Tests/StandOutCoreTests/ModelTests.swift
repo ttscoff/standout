@@ -141,6 +141,33 @@ func opened(_ text: String) throws -> Document {
     #expect(serialize(document).contains("- Beta"))
 }
 
+@Test func addingNotebookTwiceNumbersTheSecondAndCaptureLandsThere() {
+    var document = addNotebook(name: "Notebook", in: Document())
+    document = addNotebook(name: "Notebook", in: document)
+    #expect(notebooks(in: document).map(\.name) == ["Notebook", "Notebook 2"])
+    document = capture("Hello", notebook: "Notebook 2", today: "2026-12-16", in: document)
+    let found = notebooks(in: document)
+    let firstTasks = directTasks(of: pages(of: found[0])[0])
+    let secondTasks = directTasks(of: pages(of: found[1])[0])
+    #expect(firstTasks.isEmpty)
+    #expect(secondTasks.map(\.text) == ["Hello"])
+
+    let third = addNotebook(name: "Notebook", in: document)
+    #expect(notebooks(in: third).map(\.name) == ["Notebook", "Notebook 2", "Notebook 3"])
+
+    var work = addNotebook(name: "Work", in: Document())
+    work = addNotebook(name: "Work", in: work)
+    #expect(notebooks(in: work).map(\.name) == ["Work", "Work 2"])
+}
+
+@Test func renamingANotebookTakesTheNextFreeNumber() {
+    var document = addNotebook(name: "Notebook", in: Document())
+    document = addNotebook(name: "Elsewhere", in: document)
+    let elsewhere = notebooks(in: document)[1]
+    document = replaceProjectName("Notebook", id: elsewhere.id, in: document)
+    #expect(notebooks(in: document).map(\.name) == ["Notebook", "Notebook 2"])
+}
+
 @Test func searchHidesNonMatchingIds() throws {
     let document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t- Beta"]))
     let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import StandOutCore
 
@@ -223,6 +224,55 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     act(&harness, .capture("Later"))
     #expect(harness.state.phase == .clear)
     #expect(serialize(harness.document).contains("- Later @added(2026-12-16)"))
+}
+
+@Test func sameNameNotebooksFollowTheGivenIDForCaptureAndDismiss() throws {
+    let source = try opened(lines([
+        "Notebook:",
+        "\tPage 1:",
+        "\t\t- Keep",
+        "Notebook:",
+        "\tPage 1:",
+        "\t\t- Drop"
+    ]))
+    let first = notebooks(in: source)[0]
+    let second = notebooks(in: source)[1]
+    #expect(first.name == second.name)
+    #expect(first.id != second.id)
+
+    let captured = capture("Added", notebook: "Notebook", notebookID: second.id, today: "2026-12-16", in: source)
+    let capturedNotebooks = notebooks(in: captured)
+    let firstTasks = pages(of: capturedNotebooks[0]).flatMap { directTasks(of: $0).map(\.text) }
+    let secondTasks = pages(of: capturedNotebooks[1]).flatMap { directTasks(of: $0).map(\.text) }
+    #expect(firstTasks == ["Keep"])
+    #expect(secondTasks == ["Drop", "Added"])
+
+    let state = startReview(document: source, notebookID: second.id, notebookName: "Notebook", stored: nil)
+    #expect(state.notebookID == second.id)
+    #expect(state.lines == ["Drop"])
+    let read = applyReview(.read, to: source, state: state, today: "2026-12-16")
+    let dismissed = applyReview(.keepGoing, to: read.document, state: read.state, today: "2026-12-16")
+    let after = notebooks(in: dismissed.document)
+    #expect(directTasks(of: pages(of: after[0])[0]).map(\.text) == ["Keep"])
+    #expect(!hasTag(pages(of: after[0])[0].tags, "dismissed"))
+    #expect(directTasks(of: pages(of: after[0])[0]).allSatisfy { !hasTag($0.tags, "dismissed") })
+    #expect(hasTag(pages(of: after[1])[0].tags, "dismissed"))
+    #expect(directTasks(of: pages(of: after[1])[0]).allSatisfy { hasTag($0.tags, "dismissed") })
+}
+
+@Test func olderReviewStateDecodesWithoutNotebookID() throws {
+    let json = """
+    {"notebookName":"Home","pageIndex":0,"pageName":"Page 1","phase":"lap","taskIDs":[],"lines":["Alpha"],"currentIndex":0,"passed":[],"lapStart":0,"finishedSomething":false}
+    """
+    let stored = try JSONDecoder().decode(ReviewState.self, from: Data(json.utf8))
+    #expect(stored.notebookID == nil)
+    let document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let resumed = startReview(document: document, notebookName: "Home", stored: stored)
+    #expect(resumed.phase == .lap)
+    #expect(resumed.lines == ["Alpha"])
+    #expect(resumed.notebookID != nil)
+    let again = try JSONDecoder().decode(ReviewState.self, from: JSONEncoder().encode(resumed))
+    #expect(again == resumed)
 }
 
 @Test func addNoteStaysOnTheOpenLine() throws {

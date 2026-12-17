@@ -101,6 +101,9 @@ struct EditorView: View {
         if state.caretNotebook != item.notebookName {
             state.caretNotebook = item.notebookName
         }
+        if state.caretNotebookID != item.notebookID {
+            state.caretNotebookID = item.notebookID
+        }
         if item.role == .note {
             if focusedID != nil { focusedID = nil }
             if noteID != item.id { noteID = item.id }
@@ -137,8 +140,13 @@ struct EditorView: View {
             document.editDocument { doc in
                 doc = replaceProjectName(title, id: item.id, in: doc)
             }
-            if item.role == .notebook, state.caretNotebook == previousName {
-                state.caretNotebook = title
+            if item.role == .notebook,
+               state.caretNotebookID == item.id || (state.caretNotebookID == nil && state.caretNotebook == previousName) {
+                let resolved = state.file.document.flatMap { notebooks(in: $0).first { $0.id == item.id }?.name }
+                if let resolved {
+                    state.caretNotebook = resolved
+                }
+                state.caretNotebookID = item.id
             }
         case .note:
             break
@@ -183,10 +191,9 @@ struct EditorView: View {
 
     private func submitCapture() {
         guard let model = state.file.document else { return }
-        let name = state.caretNotebook ?? notebooks(in: model).first?.name
-        guard let name else { return }
+        guard let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: model) else { return }
         let typed = state.capture
-        let updated = capture(typed, notebook: name, today: todayStamp(), in: model)
+        let updated = capture(typed, notebook: target.name, notebookID: target.id, today: todayStamp(), in: model)
         if updated != model {
             document.editDocument { doc in
                 doc = updated
@@ -197,10 +204,9 @@ struct EditorView: View {
 
     private func newPage() {
         guard let model = state.file.document else { return }
-        let name = state.caretNotebook ?? notebooks(in: model).first?.name
-        guard let name else { return }
+        guard let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: model) else { return }
         document.editDocument { doc in
-            doc = startNewPage(notebook: name, in: doc)
+            doc = startNewPage(notebook: target.name, notebookID: target.id, in: doc)
         }
     }
 
@@ -224,6 +230,7 @@ private struct OutlineItem: Identifiable {
     let role: Role
     let depth: Int
     let notebookName: String?
+    let notebookID: UUID?
     let title: String
     let extraTags: String
     let pageStatus: String
@@ -243,7 +250,7 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
         visible?.contains(id) ?? true
     }
 
-    func walk(_ blocks: [Block], depth: Int, notebook: String?, parentIsNotebook: Bool) {
+    func walk(_ blocks: [Block], depth: Int, notebook: String?, notebookID: UUID?, parentIsNotebook: Bool) {
         for block in blocks {
             switch block {
             case .blank:
@@ -253,12 +260,14 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
                 let isPage = parentIsNotebook
                 let role: OutlineItem.Role = isNotebook ? .notebook : (isPage ? .page : .project)
                 let notebookName = isNotebook ? project.name : notebook
+                let containingID = isNotebook ? project.id : notebookID
                 if shown(project.id) {
                     items.append(OutlineItem(
                         id: project.id,
                         role: role,
                         depth: depth,
                         notebookName: notebookName,
+                        notebookID: containingID,
                         title: project.name,
                         extraTags: displayedTags(project.tags),
                         pageStatus: isPage ? pageStatus(project.tags) : "",
@@ -268,7 +277,13 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
                 }
                 let hideChildren = isPage && collapsed.contains(project.id) && !searching
                 if !hideChildren {
-                    walk(project.children, depth: depth + 1, notebook: notebookName, parentIsNotebook: isNotebook)
+                    walk(
+                        project.children,
+                        depth: depth + 1,
+                        notebook: notebookName,
+                        notebookID: containingID,
+                        parentIsNotebook: isNotebook
+                    )
                 }
             case .task(let modelTask):
                 if shown(modelTask.id) {
@@ -277,6 +292,7 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
                         role: .task,
                         depth: depth,
                         notebookName: notebook,
+                        notebookID: notebookID,
                         title: modelTask.text,
                         extraTags: displayedTags(modelTask.tags),
                         pageStatus: "",
@@ -284,7 +300,7 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
                         dismissedTask: hasTag(modelTask.tags, "dismissed")
                     ))
                 }
-                walk(modelTask.children, depth: depth + 1, notebook: notebook, parentIsNotebook: false)
+                walk(modelTask.children, depth: depth + 1, notebook: notebook, notebookID: notebookID, parentIsNotebook: false)
             case .note(let note):
                 if shown(note.id) {
                     items.append(OutlineItem(
@@ -292,6 +308,7 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
                         role: .note,
                         depth: depth,
                         notebookName: notebook,
+                        notebookID: notebookID,
                         title: note.text,
                         extraTags: displayedTags(note.tags),
                         pageStatus: "",
@@ -303,7 +320,7 @@ private func outlineItems(in model: StandOutCore.Document, search: String, colla
         }
     }
 
-    walk(model.blocks, depth: 0, notebook: nil, parentIsNotebook: false)
+    walk(model.blocks, depth: 0, notebook: nil, notebookID: nil, parentIsNotebook: false)
     return items
 }
 

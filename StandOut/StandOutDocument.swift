@@ -9,6 +9,7 @@ final class EditorState: ObservableObject {
     @Published var showingReview = false
     @Published var review: ReviewState?
     @Published var caretNotebook: String?
+    @Published var caretNotebookID: UUID?
     @Published var caretID: UUID?
     @Published var collapsed: Set<UUID>
     @Published var showConflict = false
@@ -31,6 +32,19 @@ func dismissedPageIDs(in document: StandOutCore.Document?) -> Set<UUID> {
         }
     }
     return ids
+}
+
+func addressedNotebook(
+    caretName: String?,
+    caretID: UUID?,
+    in model: StandOutCore.Document
+) -> (name: String, id: UUID?)? {
+    let known = notebooks(in: model)
+    if let caretID, let match = known.first(where: { $0.id == caretID }) {
+        return (match.name, match.id)
+    }
+    guard let name = caretName ?? known.first?.name else { return nil }
+    return (name, nil)
 }
 
 func todayStamp(now: Date = Date()) -> String {
@@ -110,7 +124,13 @@ final class StandOutDocument: NSDocument {
     func beginReview() {
         guard let document = state.file.document else { return }
         let stored = fileURL.flatMap { PlaceStore.load(path: $0.path) } ?? state.review
-        state.review = startReview(document: document, notebookName: state.caretNotebook, stored: stored)
+        let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: document)
+        state.review = startReview(
+            document: document,
+            notebookID: target?.id,
+            notebookName: target?.name ?? state.caretNotebook,
+            stored: stored
+        )
         if state.rephrase.isEmpty, let review = state.review, review.phase == .rephrase,
            let line = offeredLine(document: document, state: review) {
             state.rephrase = line
@@ -140,11 +160,24 @@ final class StandOutDocument: NSDocument {
         for saveOperation: NSDocument.SaveOperationType,
         completionHandler: @escaping (Error?) -> Void
     ) {
+        switch saveOperation {
+        case .autosaveInPlaceOperation, .autosaveElsewhereOperation, .autosaveAsOperation:
+            if state.showConflict {
+                completionHandler(NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+                return
+            }
+        default:
+            break
+        }
+        let clearConflict = saveOperation == .saveOperation && state.showConflict
         super.save(to: url, ofType: typeName, for: saveOperation) { error in
             // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
             Swift.Task { @MainActor in
                 if error == nil {
                     self.rememberPlace()
+                    if clearConflict {
+                        self.state.showConflict = false
+                    }
                 }
                 completionHandler(error)
             }
@@ -160,7 +193,6 @@ final class StandOutDocument: NSDocument {
     }
 
     override nonisolated func presentedItemDidChange() {
-        super.presentedItemDidChange()
         guard let url = fileURL, let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { return }
         // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
         Swift.Task { @MainActor in

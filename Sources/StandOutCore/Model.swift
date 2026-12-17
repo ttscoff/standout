@@ -29,6 +29,21 @@ func nextPageName(_ pages: [Project]) -> String {
     return "Page \((numbers.max() ?? 0) + 1)"
 }
 
+func unusedNotebookName(_ name: String, existing: [String]) -> String {
+    if !existing.contains(name) { return name }
+    let prefix = name + " "
+    let numbers = existing.compactMap { candidate -> Int? in
+        guard candidate.hasPrefix(prefix) else { return nil }
+        return Int(candidate.dropFirst(prefix.count))
+    }
+    var number = (numbers.max() ?? 1) + 1
+    if number < 2 { number = 2 }
+    while existing.contains("\(name) \(number)") {
+        number += 1
+    }
+    return "\(name) \(number)"
+}
+
 func openPageChildIndex(in notebook: Project) -> Int? {
     notebook.children.lastIndex { block in
         if case .project(let page) = block { return hasTag(page.tags, "open") }
@@ -94,11 +109,16 @@ public func isActivePage(_ page: Project) -> Bool {
     !hasTag(page.tags, "dismissed") && !outstandingTasks(of: page).isEmpty
 }
 
-func mapNotebook(named name: String, in document: Document, _ body: (Project) -> Project) -> Document {
+func mapNotebook(named name: String, id: UUID? = nil, in document: Document, _ body: (Project) -> Project) -> Document {
+    let target: UUID? = {
+        if let id, notebooks(in: document).contains(where: { $0.id == id }) { return id }
+        return notebooks(in: document).first { $0.name == name }?.id
+    }()
+    guard let target else { return document }
     var didEdit = false
     var copy = document
     copy.blocks = copy.blocks.map { block in
-        guard !didEdit, case .project(let notebook) = block, notebook.name == name else { return block }
+        guard !didEdit, case .project(let notebook) = block, notebook.id == target else { return block }
         didEdit = true
         return .project(body(notebook))
     }
@@ -118,10 +138,20 @@ func addedTask(_ text: String, today: String) -> Task {
 }
 
 public func capture(_ text: String, notebook name: String, today: String, in document: Document) -> Document {
+    capture(text, notebook: name, notebookID: nil, today: today, in: document)
+}
+
+public func capture(
+    _ text: String,
+    notebook name: String,
+    notebookID: UUID?,
+    today: String,
+    in document: Document
+) -> Document {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return document }
     let task = addedTask(trimmed, today: today)
-    return mapNotebook(named: name, in: document) { notebook in
+    return mapNotebook(named: name, id: notebookID, in: document) { notebook in
         var notebook = ensureOpenPage(notebook)
         guard let index = openPageChildIndex(in: notebook),
               case .project(var page) = notebook.children[index] else { return notebook }
@@ -146,7 +176,11 @@ public func capture(_ text: String, notebook name: String, today: String, in doc
 }
 
 public func startNewPage(notebook name: String, in document: Document) -> Document {
-    mapNotebook(named: name, in: document) { notebook in
+    startNewPage(notebook: name, notebookID: nil, in: document)
+}
+
+public func startNewPage(notebook name: String, notebookID: UUID?, in document: Document) -> Document {
+    mapNotebook(named: name, id: notebookID, in: document) { notebook in
         var notebook = notebook
         if let index = openPageChildIndex(in: notebook),
            case .project(var page) = notebook.children[index] {
@@ -161,7 +195,8 @@ public func startNewPage(notebook name: String, in document: Document) -> Docume
 
 public func addNotebook(name: String, in document: Document) -> Document {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    let notebookName = trimmed.isEmpty ? "Notebook" : trimmed
+    let requested = trimmed.isEmpty ? "Notebook" : trimmed
+    let notebookName = unusedNotebookName(requested, existing: notebooks(in: document).map(\.name))
     var copy = document
     let page = Project(name: "Page 1", tags: [Tag(name: "open")])
     copy.blocks.append(.project(Project(name: notebookName, children: [.project(page)])))
@@ -342,12 +377,20 @@ public func replaceTaskText(_ text: String, taskID: UUID, in document: Document)
 }
 
 public func replaceProjectName(_ name: String, id: UUID, in document: Document) -> Document {
+    let topLevel = notebooks(in: document).contains { $0.id == id }
+    let resolved: String
+    if topLevel {
+        let others = notebooks(in: document).filter { $0.id != id }.map(\.name)
+        resolved = unusedNotebookName(name, existing: others)
+    } else {
+        resolved = name
+    }
     func walk(_ blocks: [Block]) -> [Block] {
         blocks.map { block in
             switch block {
             case .project(var project):
                 project.children = walk(project.children)
-                if project.id == id { project.name = name }
+                if project.id == id { project.name = resolved }
                 return .project(project)
             case .task(var task):
                 task.children = walk(task.children)

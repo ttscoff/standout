@@ -95,7 +95,13 @@ struct ReviewView: View {
     }
 
     private func page(in model: StandOutCore.Document, review: ReviewState) -> Project? {
-        guard let notebook = notebooks(in: model).first(where: { $0.name == review.notebookName }) else { return nil }
+        let notebook: Project?
+        if let id = review.notebookID, let match = notebooks(in: model).first(where: { $0.id == id }) {
+            notebook = match
+        } else {
+            notebook = notebooks(in: model).first { $0.name == review.notebookName }
+        }
+        guard let notebook else { return nil }
         let found = pages(of: notebook)
         guard found.indices.contains(review.pageIndex) else { return nil }
         return found[review.pageIndex]
