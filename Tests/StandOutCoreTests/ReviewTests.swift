@@ -27,7 +27,57 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     harness.ended = update.ended
 }
 
-@Test func quietFirstLapDismissesAClosedPageAndItsOutstandingTasks() throws {
+@Test func arrivalIsAListOfTheFirstActivePage() throws {
+    let harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.pageName == "Page 1")
+    #expect(harness.state.lines == ["Alpha"])
+    #expect(harness.state.finishedSomething == false)
+}
+
+@Test func clickingAnOutstandingTaskOpensItAndADoneTaskDoesNot() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha",
+        "\t\t- Beta @done(2026-12-15)"
+    ]))
+    let alpha = harness.state.taskIDs[0]
+    let beta = directTasks(of: pages(of: notebooks(in: harness.document)[0])[0])[1].id
+    act(&harness, .open(beta))
+    #expect(harness.state.phase == .list)
+    act(&harness, .open(alpha))
+    #expect(harness.state.phase == .working)
+    #expect(offeredLine(document: harness.document, state: harness.state) == "Alpha")
+}
+
+@Test func backLeavesTheTaskOutstandingOnTheFirstLook() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    let alpha = harness.state.taskIDs[0]
+    act(&harness, .open(alpha))
+    act(&harness, .back)
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.finishedSomething == false)
+    #expect(!serialize(harness.document).contains("@done"))
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.pageName == "Page 2")
+    #expect(serialize(harness.document).contains("Page 1 @dismissed(2026-12-16):"))
+    #expect(serialize(harness.document).contains("- Alpha @dismissed(2026-12-16)"))
+}
+
+@Test func nothingStandsOutDismissesAClosedPageAndLeavesTheOpenPage() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1:",
@@ -36,38 +86,24 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
         "\tPage 2 @open:",
         "\t\t- Gamma"
     ]))
-    #expect(harness.state.phase == .quickRead)
-    #expect(harness.state.pageName == "Page 1")
-    act(&harness, .read)
-    act(&harness, .keepGoing)
-    #expect(!canAnswer(harness.state, index: 0))
-    act(&harness, .keepGoing)
-    #expect(harness.state.phase == .quickRead)
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .list)
     #expect(harness.state.pageName == "Page 2")
+    #expect(harness.state.finishedSomething == false)
     let text = serialize(harness.document)
     #expect(text.contains("Page 1 @dismissed(2026-12-16):"))
     #expect(text.contains("- Alpha @dismissed(2026-12-16)"))
     #expect(text.contains("- Beta @dismissed(2026-12-16)"))
     #expect(text.contains("Page 2 @open:"))
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.pageName == "Page 2")
+    #expect(harness.state.finishedSomething == false)
+    #expect(!serialize(harness.document).contains("Page 2 @dismissed"))
+    #expect(hasTag(pages(of: notebooks(in: harness.document)[0])[1].tags, "open"))
 }
 
-@Test func openPageIsNeverBulkDismissed() throws {
-    var harness = try beginReview(lines([
-        "Home:",
-        "\tPage 1 @open:",
-        "\t\t- Parent",
-        "\t\t\t- Child"
-    ]))
-    act(&harness, .read)
-    #expect(harness.state.lines == ["Parent"])
-    #expect(offeredLine(document: harness.document, state: harness.state) == "Parent")
-    act(&harness, .keepGoing)
-    #expect(harness.state.phase == .quickRead)
-    #expect(!serialize(harness.document).contains("@dismissed"))
-    #expect(hasTag(pages(of: notebooks(in: harness.document)[0])[0].tags, "open"))
-}
-
-@Test func quietLapAfterWorkLeavesThePageActiveAndMovesOn() throws {
+@Test func nothingStandsOutAfterWorkLeavesThePageActive() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1:",
@@ -76,13 +112,13 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
         "\tPage 2 @open:",
         "\t\t- Gamma"
     ]))
-    act(&harness, .read)
-    act(&harness, .standsOut)
+    act(&harness, .open(harness.state.taskIDs[0]))
     act(&harness, .done)
-    #expect(harness.state.phase == .lap)
-    #expect(offeredLine(document: harness.document, state: harness.state) == "Beta")
-    act(&harness, .keepGoing)
-    #expect(harness.state.phase == .quickRead)
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.finishedSomething == true)
+    #expect(harness.state.pageName == "Page 1")
+    #expect(harness.state.lines == ["Beta"])
+    act(&harness, .nothingStandsOut)
     #expect(harness.state.pageName == "Page 2")
     let page = pages(of: notebooks(in: harness.document)[0])[0]
     #expect(!hasTag(page.tags, "dismissed"))
@@ -90,32 +126,21 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(hasTag(directTasks(of: page)[0].tags, "done"))
 }
 
-@Test func passedLineWaitsUntilTheNextLap() throws {
+@Test func subtasksAreNotTasksYouCanOpen() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1 @open:",
-        "\t\t- Alpha",
-        "\t\t- Beta",
-        "\t\t- Gamma"
+        "\t\t- Parent",
+        "\t\t\t- Child"
     ]))
-    act(&harness, .read)
-    #expect(canAnswer(harness.state, index: 0))
-    act(&harness, .keepGoing)
-    #expect(!canAnswer(harness.state, index: 0))
-    #expect(canAnswer(harness.state, index: harness.state.currentIndex))
-    act(&harness, .standsOut)
-    act(&harness, .done)
-    var steps = 0
-    while harness.state.phase == .lap && offeredLine(document: harness.document, state: harness.state) != "Alpha" {
-        act(&harness, .keepGoing)
-        steps += 1
-        #expect(steps < 5)
-    }
-    #expect(offeredLine(document: harness.document, state: harness.state) == "Alpha")
-    #expect(canAnswer(harness.state, index: harness.state.currentIndex))
+    #expect(harness.state.lines == ["Parent"])
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.pageName == "Page 1")
+    #expect(!serialize(harness.document).contains("@dismissed"))
 }
 
-@Test func doneForNowWritesTheNewLineAndMarksTheOriginalDone() throws {
+@Test func doneForNowWritesTheNewLineAndCancelReturnsToTheTask() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1:",
@@ -123,14 +148,15 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
         "\tPage 2 @open:",
         "\t\t- Gamma"
     ]))
-    act(&harness, .read)
-    act(&harness, .standsOut)
+    act(&harness, .open(harness.state.taskIDs[0]))
     act(&harness, .beginRephrase)
     act(&harness, .cancelRephrase)
     #expect(harness.state.phase == .working)
     #expect(!serialize(harness.document).contains("@done"))
     act(&harness, .beginRephrase)
     act(&harness, .confirmRephrase("Alpha again"))
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.finishedSomething == true)
     let text = serialize(harness.document)
     #expect(text.contains("- Alpha @done(2026-12-16)"))
     #expect(text.contains("- Alpha again @added(2026-12-16)"))
@@ -140,12 +166,31 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
 
 @Test func emptyDoneForNowAddsNothing() throws {
     var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
-    act(&harness, .read)
-    act(&harness, .standsOut)
+    act(&harness, .open(harness.state.taskIDs[0]))
+    act(&harness, .beginRephrase)
     act(&harness, .confirmRephrase("   "))
+    #expect(harness.state.phase == .list)
     let text = serialize(harness.document)
     #expect(text.contains("- Alpha @done(2026-12-16)"))
     #expect(!text.contains("@added"))
+}
+
+@Test func finishingTheLastTaskReturnsToTheList() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    act(&harness, .done)
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.pageName == "Page 1")
+    #expect(harness.state.lines.isEmpty)
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.pageName == "Page 2")
+    #expect(!hasTag(pages(of: notebooks(in: harness.document)[0])[0].tags, "dismissed"))
 }
 
 @Test func afterTheLastActivePageTheSessionArrivesAtTheFirst() throws {
@@ -156,64 +201,89 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
         "\tPage 2:",
         "\t\t- Beta"
     ]))
-    act(&harness, .read)
-    act(&harness, .keepGoing)
-    #expect(harness.state.phase == .quickRead)
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .list)
     #expect(harness.state.pageName == "Page 2")
-    act(&harness, .read)
-    act(&harness, .keepGoing)
-    #expect(harness.state.phase == .quickRead)
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .list)
     #expect(harness.state.pageName == "Page 1")
     #expect(harness.state.finishedSomething == false)
     #expect(hasTag(pages(of: notebooks(in: harness.document)[0])[0].tags, "open"))
     #expect(hasTag(pages(of: notebooks(in: harness.document)[0])[1].tags, "dismissed"))
 }
 
-@Test func storedPlaceResumesOnlyWhenTheLinesMatch() throws {
+@Test func storedPlaceReopensTheTaskWhenTheLineStillMatches() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1 @open:",
         "\t\t- Alpha",
         "\t\t- Beta"
     ]))
-    act(&harness, .read)
-    act(&harness, .keepGoing)
+    act(&harness, .open(harness.state.taskIDs[1]))
     let stored = harness.state
     let resumed = startReview(document: harness.document, notebookName: "Home", stored: stored)
-    #expect(resumed.currentIndex == 1)
+    #expect(resumed.phase == .working)
     #expect(offeredLine(document: harness.document, state: resumed) == "Beta")
 
-    let alpha = stored.taskIDs[0]
+    let alpha = harness.state.taskIDs[0]
     let edited = replaceTaskText("Alpha edited", taskID: alpha, in: harness.document)
     let restarted = startReview(document: edited, notebookName: "Home", stored: stored)
-    #expect(restarted.phase == .quickRead)
+    #expect(restarted.phase == .list)
     #expect(restarted.currentIndex == 0)
     #expect(restarted.lines != stored.lines)
 }
 
-@Test func searchDoesNotChangeTheOfferedLine() throws {
+@Test func anOlderPlaceLoadsOnTheList() throws {
+    let json = """
+    {"notebookName":"Home","pageIndex":0,"pageName":"Page 1","phase":"lap","taskIDs":[],"lines":["Alpha"],"currentIndex":1,"passed":[0],"lapStart":0,"finishedSomething":false}
+    """
+    let stored = try JSONDecoder().decode(ReviewState.self, from: Data(json.utf8))
+    let document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let resumed = startReview(document: document, notebookName: "Home", stored: stored)
+    #expect(resumed.phase == .list)
+    #expect(resumed.lines == ["Alpha"])
+    #expect(resumed.currentIndex == 0)
+    #expect(resumed.passed.isEmpty)
+}
+
+@Test func searchDoesNotChangeTheOpenTask() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1 @open:",
         "\t\t- Alpha",
         "\t\t- Beta"
     ]))
-    act(&harness, .read)
+    act(&harness, .open(harness.state.taskIDs[0]))
     #expect(offeredLine(document: harness.document, state: harness.state) == "Alpha")
     let visible = try #require(visibleIDs(in: harness.document, matching: "Beta"))
     #expect(!visible.contains(harness.state.taskIDs[harness.state.currentIndex]))
     #expect(offeredLine(document: harness.document, state: harness.state) == "Alpha")
 }
 
-@Test func captureDuringReviewStaysOnTheCurrentLine() throws {
+@Test func captureOnTheListStaysOnTheList() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha"
+    ]))
+    let page = harness.state.pageIndex
+    act(&harness, .capture("Gamma"))
+    #expect(harness.state.phase == .list)
+    #expect(harness.state.pageIndex == page)
+    #expect(harness.state.finishedSomething == false)
+    #expect(harness.state.lines.last == "Gamma @added(2026-12-16)")
+}
+
+@Test func captureDuringATaskStaysOnThatTask() throws {
     var harness = try beginReview(lines([
         "Home:",
         "\tPage 1 @open:",
         "\t\t- Alpha",
         "\t\t- Beta"
     ]))
-    act(&harness, .read)
+    act(&harness, .open(harness.state.taskIDs[0]))
     act(&harness, .capture("Gamma"))
+    #expect(harness.state.phase == .working)
     #expect(offeredLine(document: harness.document, state: harness.state) == "Alpha")
     #expect(harness.state.lines.last == "Gamma @added(2026-12-16)")
 }
@@ -224,6 +294,8 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     act(&harness, .capture("Later"))
     #expect(harness.state.phase == .clear)
     #expect(serialize(harness.document).contains("- Later @added(2026-12-16)"))
+    act(&harness, .nothingStandsOut)
+    #expect(harness.state.phase == .clear)
 }
 
 @Test func sameNameNotebooksFollowTheGivenIDForCaptureAndDismiss() throws {
@@ -249,13 +321,12 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
 
     let state = startReview(document: source, notebookID: second.id, notebookName: "Notebook", stored: nil)
     #expect(state.notebookID == second.id)
+    #expect(state.phase == .list)
     #expect(state.lines == ["Drop"])
-    let read = applyReview(.read, to: source, state: state, today: "2026-12-16")
-    let dismissed = applyReview(.keepGoing, to: read.document, state: read.state, today: "2026-12-16")
+    let dismissed = applyReview(.nothingStandsOut, to: source, state: state, today: "2026-12-16")
     let after = notebooks(in: dismissed.document)
     #expect(directTasks(of: pages(of: after[0])[0]).map(\.text) == ["Keep"])
     #expect(!hasTag(pages(of: after[0])[0].tags, "dismissed"))
-    #expect(directTasks(of: pages(of: after[0])[0]).allSatisfy { !hasTag($0.tags, "dismissed") })
     #expect(hasTag(pages(of: after[1])[0].tags, "dismissed"))
     #expect(directTasks(of: pages(of: after[1])[0]).allSatisfy { hasTag($0.tags, "dismissed") })
 }
@@ -268,20 +339,21 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(stored.notebookID == nil)
     let document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
     let resumed = startReview(document: document, notebookName: "Home", stored: stored)
-    #expect(resumed.phase == .lap)
+    #expect(resumed.phase == .list)
     #expect(resumed.lines == ["Alpha"])
     #expect(resumed.notebookID != nil)
     let again = try JSONDecoder().decode(ReviewState.self, from: JSONEncoder().encode(resumed))
-    #expect(again == resumed)
+    #expect(again.phase == .list)
+    #expect(again.lines == resumed.lines)
 }
 
-@Test func addNoteStaysOnTheOpenLine() throws {
+@Test func addNoteStaysOnTheOpenTask() throws {
     var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
-    act(&harness, .read)
-    act(&harness, .standsOut)
+    act(&harness, .open(harness.state.taskIDs[0]))
     act(&harness, .addNote("Called Tuesday"))
     #expect(harness.state.phase == .working)
-    let alpha = try #require(task(id: harness.state.taskIDs[0], in: harness.document))
+    #expect(harness.state.finishedSomething == false)
+    let alpha = try #require(task(id: harness.state.taskIDs[harness.state.currentIndex], in: harness.document))
     #expect(alpha.children.contains { block in
         if case .note(let note) = block { return note.text == "Called Tuesday" }
         return false

@@ -27,7 +27,7 @@ struct ReviewView: View {
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                    case .quickRead:
+                    case .quickRead, .list:
                         quickRead(review)
                     case .lap, .working, .rephrase:
                         pageLines(review)

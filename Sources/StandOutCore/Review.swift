@@ -3,6 +3,7 @@ import Foundation
 public enum ReviewPhase: String, Codable, Equatable {
     case quickRead
     case lap
+    case list
     case working
     case rephrase
     case clear
@@ -114,6 +115,9 @@ public enum ReviewAction: Equatable {
     case read
     case standsOut
     case keepGoing
+    case open(UUID)
+    case back
+    case nothingStandsOut
     case done
     case beginRephrase
     case confirmRephrase(String)
@@ -170,7 +174,7 @@ func arrival(notebook: Project, notebookName: String, pageIndex: Int) -> ReviewS
         notebookName: notebookName,
         pageIndex: pageIndex,
         pageName: page.name,
-        phase: .quickRead,
+        phase: .list,
         taskIDs: tasks.map(\.id),
         lines: tasks.map(taskLine),
         currentIndex: 0,
@@ -189,7 +193,17 @@ func rebound(_ stored: ReviewState, notebook: Project) -> ReviewState? {
     guard lines == stored.lines else { return nil }
     var state = stored
     state.taskIDs = tasks.map(\.id)
+    state.lines = lines
     state.notebookID = notebook.id
+    state.passed = []
+    state.lapStart = 0
+    let onTask = stored.phase == .working || stored.phase == .rephrase
+    if onTask, tasks.indices.contains(stored.currentIndex) {
+        state.currentIndex = stored.currentIndex
+    } else {
+        state.phase = .list
+        state.currentIndex = 0
+    }
     return state
 }
 
@@ -225,15 +239,14 @@ public func startReview(
     return arrival(notebook: notebook, notebookName: resolvedName, pageIndex: index)
 }
 
-public func canAnswer(_ state: ReviewState, index: Int) -> Bool {
-    guard state.phase == .lap, state.taskIDs.indices.contains(index) else { return false }
-    return index == state.currentIndex && !state.passed.contains(index)
-}
-
 public func offeredLine(document: Document, state: ReviewState) -> String? {
-    guard state.phase == .lap || state.phase == .working || state.phase == .rephrase else { return nil }
+    guard state.phase == .working || state.phase == .rephrase else { return nil }
     guard state.taskIDs.indices.contains(state.currentIndex) else { return nil }
     return task(id: state.taskIDs[state.currentIndex], in: document)?.text
+}
+
+private func isList(_ phase: ReviewPhase) -> Bool {
+    phase == .list || phase == .quickRead || phase == .lap
 }
 
 private func unchanged(_ document: Document, _ state: ReviewState) -> ReviewUpdate {
@@ -304,11 +317,7 @@ func dismissPage(
     }
 }
 
-private func continueAfterFinish(
-    document: Document,
-    state: ReviewState,
-    oldIDs: [UUID]
-) -> ReviewUpdate {
+private func returnToList(document: Document, state: ReviewState) -> ReviewUpdate {
     guard let notebook = notebook(id: state.notebookID, named: state.notebookName, in: document),
           let page = page(in: notebook, index: state.pageIndex) else {
         return ReviewUpdate(
@@ -318,19 +327,13 @@ private func continueAfterFinish(
         )
     }
     let tasks = outstandingTasks(of: page)
-    if tasks.isEmpty {
-        return moveOn(document: document, state: state, after: state.pageIndex)
-    }
-    let later = oldIDs.dropFirst(state.currentIndex + 1)
-    let nextID = later.first { id in tasks.contains { $0.id == id } } ?? tasks[0].id
-    let nextIndex = tasks.firstIndex { $0.id == nextID } ?? 0
     var state = state
-    state.phase = .lap
+    state.phase = .list
     state.taskIDs = tasks.map(\.id)
     state.lines = tasks.map(taskLine)
-    state.currentIndex = nextIndex
-    state.lapStart = nextIndex
+    state.currentIndex = 0
     state.passed = []
+    state.lapStart = 0
     state.finishedSomething = true
     state.pageName = page.name
     return ReviewUpdate(document: document, state: state, ended: false)
@@ -344,7 +347,6 @@ private func finishCurrent(
 ) -> ReviewUpdate {
     guard state.taskIDs.indices.contains(state.currentIndex) else { return unchanged(document, state) }
     let finishedID = state.taskIDs[state.currentIndex]
-    let oldIDs = state.taskIDs
     var document = markDone(taskID: finishedID, today: today, in: document)
     if let replacement {
         let trimmed = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -358,7 +360,7 @@ private func finishCurrent(
             )
         }
     }
-    return continueAfterFinish(document: document, state: state, oldIDs: oldIDs)
+    return returnToList(document: document, state: state)
 }
 
 private func captureDuringReview(
@@ -379,8 +381,12 @@ private func captureDuringReview(
     state.taskIDs = tasks.map(\.id)
     state.lines = tasks.map(taskLine)
     state.pageName = page.name
-    if let currentID, let index = tasks.firstIndex(where: { $0.id == currentID }) {
+    if (state.phase == .working || state.phase == .rephrase),
+       let currentID, let index = tasks.firstIndex(where: { $0.id == currentID }) {
         state.currentIndex = index
+    } else {
+        state.phase = .list
+        state.currentIndex = 0
     }
     return ReviewUpdate(document: updated, state: state, ended: false)
 }
@@ -401,31 +407,25 @@ public func applyReview(
     }
     guard state.phase != .clear else { return unchanged(document, state) }
     switch action {
-    case .read:
-        guard state.phase == .quickRead else { return unchanged(document, state) }
-        var state = state
-        state.phase = .lap
-        state.currentIndex = 0
-        state.lapStart = 0
-        state.passed = []
-        return ReviewUpdate(document: document, state: state, ended: false)
-    case .standsOut:
-        guard canAnswer(state, index: state.currentIndex) else { return unchanged(document, state) }
+    case .open(let id):
+        guard isList(state.phase), let index = state.taskIDs.firstIndex(of: id) else {
+            return unchanged(document, state)
+        }
         var state = state
         state.phase = .working
+        state.currentIndex = index
         return ReviewUpdate(document: document, state: state, ended: false)
-    case .keepGoing:
-        guard canAnswer(state, index: state.currentIndex) else { return unchanged(document, state) }
+    case .back:
+        guard state.phase == .working else { return unchanged(document, state) }
         var state = state
-        state.passed.append(state.currentIndex)
-        let count = state.taskIDs.count
-        guard count > 0 else { return endVisit(document: document, state: state, today: today) }
-        let next = (state.currentIndex + 1) % count
-        if next == state.lapStart {
-            return endVisit(document: document, state: state, today: today)
-        }
-        state.currentIndex = next
+        state.phase = .list
         return ReviewUpdate(document: document, state: state, ended: false)
+    case .nothingStandsOut:
+        guard isList(state.phase) else { return unchanged(document, state) }
+        if state.taskIDs.isEmpty {
+            return moveOn(document: document, state: state, after: state.pageIndex)
+        }
+        return endVisit(document: document, state: state, today: today)
     case .done:
         guard state.phase == .working else { return unchanged(document, state) }
         return finishCurrent(document: document, state: state, today: today, replacement: nil)
@@ -440,7 +440,7 @@ public func applyReview(
         state.phase = .working
         return ReviewUpdate(document: document, state: state, ended: false)
     case .confirmRephrase(let text):
-        guard state.phase == .rephrase || state.phase == .working else { return unchanged(document, state) }
+        guard state.phase == .rephrase else { return unchanged(document, state) }
         return finishCurrent(document: document, state: state, today: today, replacement: text)
     case .addNote(let text):
         guard state.phase == .working, state.taskIDs.indices.contains(state.currentIndex) else {
@@ -448,7 +448,7 @@ public func applyReview(
         }
         let updated = addNote(text, to: state.taskIDs[state.currentIndex], in: document)
         return ReviewUpdate(document: updated, state: state, ended: false)
-    case .capture, .end:
+    case .read, .standsOut, .keepGoing, .capture, .end:
         return unchanged(document, state)
     }
 }
