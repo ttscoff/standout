@@ -24,6 +24,12 @@
   <string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>SUFeedURL</key>
+  <string>https://updates.brettterpstra.com/standout.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>$(SU_PUBLIC_ED_KEY)</string>
+  <key>SUEnableAutomaticChecks</key>
+  <true/>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>CFBundleDocumentTypes</key>
@@ -41,23 +47,40 @@
       <string>Alternate</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>com.ttscoff.standout.taskpaper</string>
+        <string>com.taskpaper.text</string>
+        <string>com.hogbaysoftware.taskpaper</string>
       </array>
       <key>NSDocumentClass</key>
       <string>$(PRODUCT_MODULE_NAME).StandOutDocument</string>
     </dict>
   </array>
-  <key>UTExportedTypeDeclarations</key>
+  <key>UTImportedTypeDeclarations</key>
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>com.ttscoff.standout.taskpaper</string>
+      <string>com.taskpaper.text</string>
       <key>UTTypeDescription</key>
       <string>TaskPaper</string>
       <key>UTTypeConformsTo</key>
       <array>
-        <string>public.utf8-plain-text</string>
         <string>public.plain-text</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>taskpaper</string>
+        </array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.hogbaysoftware.taskpaper</string>
+      <key>UTTypeDescription</key>
+      <string>TaskPaper</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>com.taskpaper.text</string>
       </array>
       <key>UTTypeTagSpecification</key>
       <dict>

@@ -1,27 +1,195 @@
 import AppKit
+import Sparkle
 
 @main
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let main = NSMenu()
-
-        let appItem = NSMenuItem()
-        main.addItem(appItem)
-        let appMenu = NSMenu()
-        appItem.submenu = appMenu
-        appMenu.addItem(withTitle: "Quit StandOut", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-
-        let fileItem = NSMenuItem()
-        main.addItem(fileItem)
-        let fileMenu = NSMenu(title: "File")
-        fileItem.submenu = fileMenu
-        let newItem = fileMenu.addItem(withTitle: "New", action: #selector(NSDocumentController.newDocument(_:)), keyEquivalent: "n")
-        newItem.target = NSDocumentController.shared
-        let openItem = fileMenu.addItem(withTitle: "Open…", action: #selector(NSDocumentController.openDocument(_:)), keyEquivalent: "o")
-        openItem.target = NSDocumentController.shared
-        fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        fileMenu.addItem(withTitle: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
-
-        NSApp.mainMenu = main
+enum StandOutMain {
+    static func main() {
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            let delegate = AppDelegate()
+            app.delegate = delegate
+            app.setActivationPolicy(.regular)
+            installStandOutMenus()
+            app.run()
+        }
     }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        installStandOutMenus()
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
+        true
+    }
+
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        autosavedDocumentURLs().isEmpty
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installStandOutMenus()
+        // Let restoration claim a window first. If it does not, the autosaved list is still on disk.
+        DispatchQueue.main.async {
+            self.reopenAutosaveIfNothingOpened()
+            installStandOutMenus()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        installStandOutMenus()
+    }
+
+    private func reopenAutosaveIfNothingOpened() {
+        let controller = NSDocumentController.shared
+        guard controller.documents.isEmpty else { return }
+        let urls = autosavedDocumentURLs()
+        guard let url = urls.first else {
+            controller.newDocument(nil)
+            return
+        }
+        controller.reopenDocument(for: nil, withContentsOf: url, display: true) { document, _, error in
+            if let error, document == nil {
+                NSApp.presentError(error)
+            }
+            if controller.documents.isEmpty {
+                controller.newDocument(nil)
+            }
+            installStandOutMenus()
+        }
+    }
+}
+
+@MainActor
+func installStandOutMenus() {
+    let main = NSMenu()
+    let appName = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "StandOut"
+
+    let appItem = NSMenuItem()
+    main.addItem(appItem)
+    let appMenu = NSMenu(title: appName)
+    appItem.submenu = appMenu
+    let updates = appMenu.addItem(
+        withTitle: "Check for Updates…",
+        action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+        keyEquivalent: ""
+    )
+    updates.target = StandOutUpdates.shared.controller
+    appMenu.addItem(.separator())
+    let appQuit = appMenu.addItem(
+        withTitle: "Quit \(appName)",
+        action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q"
+    )
+    appQuit.target = NSApp
+
+    let fileItem = NSMenuItem()
+    main.addItem(fileItem)
+    let fileMenu = NSMenu(title: "File")
+    fileItem.submenu = fileMenu
+    let newItem = fileMenu.addItem(
+        withTitle: "New",
+        action: #selector(NSDocumentController.newDocument(_:)),
+        keyEquivalent: "n"
+    )
+    newItem.target = NSDocumentController.shared
+    let openItem = fileMenu.addItem(
+        withTitle: "Open…",
+        action: #selector(NSDocumentController.openDocument(_:)),
+        keyEquivalent: "o"
+    )
+    openItem.target = NSDocumentController.shared
+
+    let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+    fileMenu.addItem(recentItem)
+    let recentMenu = NSMenu(title: "Open Recent")
+    recentItem.submenu = recentMenu
+    let clearRecent = recentMenu.addItem(
+        withTitle: "Clear Menu",
+        action: #selector(NSDocumentController.clearRecentDocuments(_:)),
+        keyEquivalent: ""
+    )
+    clearRecent.target = NSDocumentController.shared
+
+    fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    fileMenu.addItem(.separator())
+    fileMenu.addItem(withTitle: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
+    let saveAs = fileMenu.addItem(
+        withTitle: "Save As…",
+        action: #selector(NSDocument.saveAs(_:)),
+        keyEquivalent: "S"
+    )
+    saveAs.keyEquivalentModifierMask = [.command, .shift]
+    fileMenu.addItem(.separator())
+    let fileQuit = fileMenu.addItem(
+        withTitle: "Quit \(appName)",
+        action: #selector(NSApplication.terminate(_:)),
+        keyEquivalent: "q"
+    )
+    fileQuit.target = NSApp
+
+    let editItem = NSMenuItem()
+    main.addItem(editItem)
+    let editMenu = NSMenu(title: "Edit")
+    editItem.submenu = editMenu
+    editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+    editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+    NSApp.mainMenu = main
+}
+
+@MainActor
+final class StandOutUpdates {
+    static let shared = StandOutUpdates()
+    let controller = SPUStandardUpdaterController(
+        startingUpdater: true,
+        updaterDelegate: nil,
+        userDriverDelegate: nil
+    )
+
+    private init() {}
+}
+
+private func autosavedDocumentURLs() -> [URL] {
+    let directory = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Autosave Information", isDirectory: true)
+    let bundleID = Bundle.main.bundleIdentifier ?? "com.ttscoff.StandOut"
+    let plistURL = directory.appendingPathComponent("\(bundleID).plist")
+    if let data = try? Data(contentsOf: plistURL),
+       let records = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [[String: Any]] {
+        let resolved = records.compactMap { record -> URL? in
+            guard let bookmark = record["autosavedContentsBookmark"] as? Data else { return nil }
+            return url(fromAutosaveBookmark: bookmark)
+        }
+        if !resolved.isEmpty { return resolved }
+    }
+    guard let files = try? FileManager.default.contentsOfDirectory(
+        at: directory,
+        includingPropertiesForKeys: nil
+    ) else { return [] }
+    return files.filter { $0.pathExtension == "taskpaper" && $0.lastPathComponent.contains("StandOut") }
+}
+
+private func url(fromAutosaveBookmark bookmark: Data) -> URL? {
+    var stale = false
+    let attempts: [URL.BookmarkResolutionOptions] = [[], .withSecurityScope]
+    for options in attempts {
+        guard let url = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: options,
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale
+        ), FileManager.default.fileExists(atPath: url.path) else { continue }
+        return url
+    }
+    return nil
 }

@@ -9,17 +9,21 @@
 /* Begin PBXBuildFile section */
 		18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B364BAD056A52EDE7C0A882 /* ReviewView.swift */; };
 		32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */; };
+		46115426F5F2959649E61FAA /* StandOut.icon in Resources */ = {isa = PBXBuildFile; fileRef = 21A925E4F5FADE2039EE34A9 /* StandOut.icon */; };
 		A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */; };
 		A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACED2496B06BD8A6E9AED91 /* EditorView.swift */; };
 		CB9CF125D802E3ED3CCBD736 /* StandOutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 753024E15A89DFC36695D831 /* StandOutCore */; };
 		EFB401BBEFC691478441523A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3169E6537482DFDB10AFA08 /* AppDelegate.swift */; };
+		F9062CA73F77A277F2BA1B6B /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = DCA94F3BF573247B78659DEB /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandOutDocument.swift; sourceTree = "<group>"; };
 		0B364BAD056A52EDE7C0A882 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		21A925E4F5FADE2039EE34A9 /* StandOut.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = StandOut.icon; sourceTree = "<group>"; };
 		378B3EADE5E87EAC61D527A8 /* StandOut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StandOut.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6BEFED6738B0BDD1BA17CE61 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SparklePublicEDKey.xcconfig; sourceTree = "<group>"; };
 		8ACED2496B06BD8A6E9AED91 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		8ADC87263B885C25C553E5B4 /* feellike */ = {isa = PBXFileReference; lastKnownFileType = folder; name = feellike; path = .; sourceTree = SOURCE_ROOT; };
 		CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceStore.swift; sourceTree = "<group>"; };
@@ -32,6 +36,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CB9CF125D802E3ED3CCBD736 /* StandOutCore in Frameworks */,
+				F9062CA73F77A277F2BA1B6B /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -44,6 +49,14 @@
 				8ADC87263B885C25C553E5B4 /* feellike */,
 			);
 			name = Packages;
+			sourceTree = "<group>";
+		};
+		7CF24DF92E03F42FD4724064 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		89E10CACA327CC3F4381DB68 /* StandOut */ = {
@@ -70,6 +83,8 @@
 		A1E799ACBC61BE3F8D2FFB34 = {
 			isa = PBXGroup;
 			children = (
+				21A925E4F5FADE2039EE34A9 /* StandOut.icon */,
+				7CF24DF92E03F42FD4724064 /* Config */,
 				33B418DEE480B2BA0DCA4361 /* Packages */,
 				89E10CACA327CC3F4381DB68 /* StandOut */,
 				8A4425B38C23B102A6A905C7 /* Products */,
@@ -84,7 +99,9 @@
 			buildConfigurationList = A06E64306BD8FFF1989DABA8 /* Build configuration list for PBXNativeTarget "StandOut" */;
 			buildPhases = (
 				FEA0F7CF512EAB3874CDF9EA /* Sources */,
+				DEAEB19AF0A386B7BF50AA1C /* Resources */,
 				22C1195EEC627DD499A66915 /* Frameworks */,
+				488A0A1A281626F7FB0C7D27 /* Embed Sparkle */,
 			);
 			buildRules = (
 			);
@@ -93,6 +110,7 @@
 			name = StandOut;
 			packageProductDependencies = (
 				753024E15A89DFC36695D831 /* StandOutCore */,
+				DCA94F3BF573247B78659DEB /* Sparkle */,
 			);
 			productName = StandOut;
 			productReference = 378B3EADE5E87EAC61D527A8 /* StandOut.app */;
@@ -119,6 +137,7 @@
 			mainGroup = A1E799ACBC61BE3F8D2FFB34;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				670E6BC1BBDDA2BDFD72CFBC /* XCRemoteSwiftPackageReference "Sparkle" */,
 				86CFEE887C34BCEA4D17E960 /* XCLocalSwiftPackageReference "." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -130,6 +149,39 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DEAEB19AF0A386B7BF50AA1C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				46115426F5F2959649E61FAA /* StandOut.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		488A0A1A281626F7FB0C7D27 /* Embed Sparkle */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Sparkle";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/scripts/embed-sparkle.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		FEA0F7CF512EAB3874CDF9EA /* Sources */ = {
@@ -149,12 +201,13 @@
 /* Begin XCBuildConfiguration section */
 		8268315BE184272367A32669 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = StandOut;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = StandOut/Info.plist;
@@ -163,7 +216,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut;
 				PRODUCT_MODULE_NAME = StandOut;
 				PRODUCT_NAME = StandOut;
@@ -174,12 +227,13 @@
 		};
 		88162B150C56E07FB99C2381 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = StandOut;
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = StandOut/Info.plist;
@@ -188,7 +242,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut;
 				PRODUCT_MODULE_NAME = StandOut;
 				PRODUCT_NAME = StandOut;
@@ -346,10 +400,26 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		670E6BC1BBDDA2BDFD72CFBC /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.11.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		753024E15A89DFC36695D831 /* StandOutCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = StandOutCore;
+		};
+		DCA94F3BF573247B78659DEB /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 670E6BC1BBDDA2BDFD72CFBC /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

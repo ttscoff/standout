@@ -4,6 +4,8 @@ import StandOutCore
 struct ReviewView: View {
     let document: StandOutDocument
     @ObservedObject private var state: EditorState
+    @Namespace private var cards
+    @State private var hoveredTask: UUID?
 
     init(document: StandOutDocument) {
         self.document = document
@@ -17,42 +19,20 @@ struct ReviewView: View {
     }
 
     private func screen(_ review: ReviewState) -> some View {
-        VStack(spacing: 0) {
-            switch review.phase {
-            case .clear:
-                Text("The list is clear.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(12)
-            case .list, .quickRead, .lap:
-                taskList(review)
-                Button("Nothing stands out") {
-                    document.performReview(.nothingStandsOut)
-                }
-                .buttonStyle(.bordered)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            case .working:
-                taskScreen(review)
-            case .rephrase:
-                rephraseScreen(review)
+        ZStack {
+            reviewBackground
+            VStack(spacing: 0) {
+                phase(review)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                captureBar
             }
-            Divider()
-            TextField(text: $state.capture, prompt: Text("Add to the list…")) {
-                Text("Add to the list…")
-            }
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .onSubmit(submitCapture)
-            .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .toolbar {
             if review.phase == .working {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Back") {
-                        document.performReview(.back)
+                        leaveTask()
                     }
                 }
             }
@@ -63,10 +43,49 @@ struct ReviewView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("End") {
-                    document.performReview(.end)
+                    perform(.end)
                 }
             }
         }
+    }
+
+    private var reviewBackground: some View {
+        LinearGradient(
+            colors: [
+                Color(red: 0.93, green: 0.95, blue: 0.99),
+                Color(red: 0.84, green: 0.89, blue: 0.96),
+                Color(red: 0.93, green: 0.91, blue: 0.97)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private func phase(_ review: ReviewState) -> some View {
+        switch review.phase {
+        case .clear:
+            clearState
+        case .list, .quickRead, .lap:
+            taskList(review)
+        case .working:
+            taskScreen(review)
+        case .rephrase:
+            rephraseScreen(review)
+        }
+    }
+
+    private var clearState: some View {
+        VStack {
+            Text("The list is clear.")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(ReviewGlass.ink)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 22)
+                .modifier(GlassPanel(tint: ReviewGlass.tint))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func toolbarTitle(_ review: ReviewState) -> String {
@@ -74,115 +93,197 @@ struct ReviewView: View {
         return "\(review.notebookName) · \(review.pageName)"
     }
 
-    @ViewBuilder
     private func taskList(_ review: ReviewState) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let model = state.file.document, let page = page(in: model, review: review) {
-                    ForEach(directTasks(of: page)) { task in
-                        taskRow(task, review: review)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let model = state.file.document, let page = page(in: model, review: review) {
+                        ForEach(directTasks(of: page)) { task in
+                            taskCard(task, review: review)
+                        }
                     }
                 }
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    private func taskRow(_ task: Task, review: ReviewState) -> some View {
-        let done = hasTag(task.tags, "done")
-        let dismissed = hasTag(task.tags, "dismissed")
-        let title = Text(task.text.isEmpty ? " " : task.text)
-            .font(.system(size: 13))
-            .strikethrough(done)
-            .foregroundStyle(dismissed ? .tertiary : .primary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        if done || dismissed {
-            title
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-        } else {
-            Button {
-                document.performReview(.open(task.id))
-            } label: {
-                title
-                    .contentShape(Rectangle())
+            .scrollContentBackground(.hidden)
+            .scrollClipDisabled()
+            Button("Nothing stands out") {
+                document.performReview(.nothingStandsOut)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(ReviewGlass.ink.opacity(0.72))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .padding(.horizontal, 28)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
+                    }
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 16)
         }
     }
 
     @ViewBuilder
-    private func taskScreen(_ review: ReviewState) -> some View {
-        if let task = openTask(review) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(task.text.isEmpty ? " " : task.text)
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(detailLines(of: task)) { line in
-                        Text(line.text.isEmpty ? " " : line.text)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    TextField(text: $state.note, prompt: Text("Add a note…")) {
-                        Text("Add a note…")
-                    }
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(submitNote)
-                    HStack(spacing: 8) {
-                        Button("Done") {
-                            document.performReview(.done)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Done for now") {
-                            state.rephrase = task.text
-                            document.performReview(.beginRephrase)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-                .padding(12)
+    private func taskCard(_ task: Task, review: ReviewState) -> some View {
+        let done = hasTag(task.tags, "done")
+        let dismissed = hasTag(task.tags, "dismissed")
+        let openable = !done && !dismissed
+        let lifted = openable && hoveredTask == task.id
+        let card = taskBody(task, done: done, dismissed: dismissed, prominent: false)
+            .modifier(GlassPanel(tint: done || dismissed ? ReviewGlass.quiet : ReviewGlass.tint, lifted: lifted))
+            .scaleEffect(lifted ? 1.03 : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: lifted)
+            .matchedGeometryEffect(id: task.id, in: cards)
+            .opacity(dismissed ? 0.55 : 1)
+        if openable {
+            Button {
+                choose(task.id)
+            } label: {
+                card
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onHover { hovering in
+                hoveredTask = hovering ? task.id : (hoveredTask == task.id ? nil : hoveredTask)
+            }
+        } else {
+            card
+        }
+    }
+
+    private func taskBody(_ task: Task, done: Bool, dismissed: Bool, prominent: Bool) -> some View {
+        VStack(alignment: .leading, spacing: prominent ? 10 : 0) {
+            Text(task.text.isEmpty ? " " : task.text)
+                .font(.system(size: prominent ? 26 : 16, weight: prominent ? .semibold : .medium))
+                .foregroundStyle(ReviewGlass.ink.opacity(dismissed ? 0.55 : 1))
+                .strikethrough(done)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if prominent {
+                ForEach(detailLines(of: task)) { line in
+                    Text(line.text.isEmpty ? " " : line.text)
+                        .font(.system(size: 15))
+                        .foregroundStyle(ReviewGlass.ink.opacity(0.62))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
 
-    @ViewBuilder
-    private func rephraseScreen(_ review: ReviewState) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func taskScreen(_ review: ReviewState) -> some View {
+        stage {
             if let task = openTask(review) {
-                Text(task.text.isEmpty ? " " : task.text)
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                taskBody(task, done: false, dismissed: false, prominent: true)
+                    .modifier(GlassPanel(tint: ReviewGlass.tint, lifted: true))
+                    .matchedGeometryEffect(id: task.id, in: cards)
+                noteField
+                actionButtons(task)
             }
-            TextField(text: $state.rephrase) {
-                Text("Rephrase")
+        }
+    }
+
+    private func rephraseScreen(_ review: ReviewState) -> some View {
+        stage {
+            if let task = openTask(review) {
+                taskBody(task, done: false, dismissed: false, prominent: true)
+                    .modifier(GlassPanel(tint: ReviewGlass.tint, lifted: true))
+                    .matchedGeometryEffect(id: task.id, in: cards)
             }
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .onSubmit {
+            glassField(text: $state.rephrase, prompt: "Rephrase") {
                 document.performReview(.confirmRephrase(state.rephrase))
             }
-            HStack(spacing: 8) {
-                Button("Confirm") {
+            HStack(spacing: 12) {
+                ReviewActionButton(title: "Confirm", prominent: true) {
                     document.performReview(.confirmRephrase(state.rephrase))
                 }
-                .buttonStyle(.borderedProminent)
-                Button("Cancel") {
+                ReviewActionButton(title: "Cancel", prominent: false) {
                     document.performReview(.cancelRephrase)
                 }
-                .buttonStyle(.bordered)
             }
-            Spacer(minLength: 0)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func stage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                content()
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollContentBackground(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private var noteField: some View {
+        glassField(text: $state.note, prompt: "Add a note…", submit: submitNote)
+    }
+
+    private func actionButtons(_ task: Task) -> some View {
+        HStack(spacing: 12) {
+            ReviewActionButton(title: "Done", prominent: true) {
+                perform(.done)
+            }
+            ReviewActionButton(title: "Done for now", prominent: false) {
+                state.rephrase = task.text
+                perform(.beginRephrase)
+            }
+        }
+    }
+
+    private func glassField(text: Binding<String>, prompt: String, submit: @escaping () -> Void) -> some View {
+        TextField(text: text, prompt: Text(prompt).foregroundStyle(ReviewGlass.ink.opacity(0.45))) {
+            Text(prompt)
+        }
+        .textFieldStyle(.plain)
+        .font(.system(size: 16))
+        .foregroundStyle(ReviewGlass.ink)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
+                }
+        }
+        .onSubmit(submit)
+    }
+
+    private var captureBar: some View {
+        glassField(text: $state.capture, prompt: "Add to the list…", submit: submitCapture)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 14)
+    }
+
+    private func choose(_ id: UUID) {
+        hoveredTask = nil
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+            document.performReview(.open(id))
+        }
+    }
+
+    private func leaveTask() {
+        withAnimation(.spring(response: 0.48, dampingFraction: 0.84)) {
+            perform(.back)
+        }
+    }
+
+    private func perform(_ action: ReviewAction) {
+        let typed = state.note
+        state.note = ""
+        for step in reviewActions(saving: typed, before: action) {
+            document.performReview(step)
+        }
     }
 
     private func openTask(_ review: ReviewState) -> Task? {
@@ -218,15 +319,71 @@ struct ReviewView: View {
     }
 
     private func submitNote() {
-        let text = state.note
-        document.performReview(.addNote(text))
-        state.note = ""
+        perform(.addNote(state.note))
     }
 
     private func submitCapture() {
         let text = state.capture
         document.performReview(.capture(text))
         state.capture = ""
+    }
+}
+
+private enum ReviewGlass {
+    static let ink = Color(red: 0.13, green: 0.16, blue: 0.22)
+    static let tint = Color(red: 0.45, green: 0.62, blue: 0.92).opacity(0.20)
+    static let quiet = Color.white.opacity(0.28)
+}
+
+private struct GlassPanel: ViewModifier {
+    var tint: Color
+    var lifted = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(tint)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.75), lineWidth: 1)
+                    }
+            }
+            .shadow(color: .black.opacity(lifted ? 0.16 : 0.08), radius: lifted ? 18 : 10, y: lifted ? 10 : 5)
+    }
+}
+
+private struct ReviewActionButton: View {
+    var title: String
+    var prominent: Bool
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(prominent ? Color.white : ReviewGlass.ink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(prominent
+                            ? AnyShapeStyle(Color(red: 0.27, green: 0.45, blue: 0.86))
+                            : AnyShapeStyle(.ultraThinMaterial))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(prominent ? 0 : 0.75), lineWidth: 1)
+                        }
+                }
+        }
+        .buttonStyle(.plain)
     }
 }
 

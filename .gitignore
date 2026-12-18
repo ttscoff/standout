@@ -2,5 +2,7 @@
 .DS_Store
 .build/
 DerivedData/
+build/
+.sparkle-tools/
 *.xcuserstate
 xcuserdata/

@@ -12,6 +12,7 @@ final class EditorState: ObservableObject {
     @Published var caretNotebookID: UUID?
     @Published var caretID: UUID?
     @Published var collapsed: Set<UUID>
+    @Published var shownPage: [UUID: UUID] = [:]
     @Published var showConflict = false
     @Published var capture = ""
     @Published var rephrase = ""
@@ -47,12 +48,23 @@ func addressedNotebook(
     return (name, nil)
 }
 
+let taskPaperType = "com.taskpaper.text"
+
 func todayStamp(now: Date = Date()) -> String {
     let formatter = DateFormatter()
     formatter.calendar = Calendar(identifier: .gregorian)
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd"
     return formatter.string(from: now)
+}
+
+private final class StandOutHost<Content: View>: NSHostingController<Content> {
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        DispatchQueue.main.async {
+            installStandOutMenus()
+        }
+    }
 }
 
 @MainActor
@@ -62,17 +74,18 @@ final class StandOutDocument: NSDocument {
     override init() {
         state = EditorState(file: openFile(newDocumentText))
         super.init()
-        fileType = "com.ttscoff.standout.taskpaper"
+        fileType = taskPaperType
     }
 
     override class var autosavesInPlace: Bool { true }
 
     override func makeWindowControllers() {
-        let host = NSHostingController(rootView: EditorView(document: self))
+        let host = StandOutHost(rootView: EditorView(document: self))
         let window = NSWindow(contentViewController: host)
         window.setContentSize(NSSize(width: 640, height: 720))
         window.minSize = NSSize(width: 420, height: 320)
         window.titleVisibility = .visible
+        window.isRestorable = true
         let controller = NSWindowController(window: window)
         addWindowController(controller)
         window.center()
@@ -84,6 +97,7 @@ final class StandOutDocument: NSDocument {
             let text = String(data: data, encoding: .utf8) ?? ""
             state.file = openFile(text)
             state.collapsed = dismissedPageIDs(in: state.file.document)
+            state.shownPage = [:]
             state.showingReview = false
             state.review = nil
             state.showConflict = false
@@ -121,14 +135,14 @@ final class StandOutDocument: NSDocument {
         updateChangeCount(.changeDone)
     }
 
-    func beginReview() {
+    func beginReview(notebookID: UUID) {
         guard let document = state.file.document else { return }
         let stored = fileURL.flatMap { PlaceStore.load(path: $0.path) } ?? state.review
-        let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: document)
+        let target = notebooks(in: document).first { $0.id == notebookID }
         state.review = startReview(
             document: document,
-            notebookID: target?.id,
-            notebookName: target?.name ?? state.caretNotebook,
+            notebookID: notebookID,
+            notebookName: target?.name,
             stored: stored
         )
         if state.rephrase.isEmpty, let review = state.review, review.phase == .rephrase,
@@ -211,7 +225,7 @@ final class StandOutDocument: NSDocument {
         switch resolveDiskChange(hasUnsavedEdits: isDocumentEdited) {
         case .reload:
             guard let url = fileURL else { return }
-            try? revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
+            try? revert(toContentsOf: url, ofType: fileType ?? taskPaperType)
         case .keep:
             state.showConflict = true
         }
@@ -219,7 +233,7 @@ final class StandOutDocument: NSDocument {
 
     func saveOverDisk() {
         guard let url = fileURL else { return }
-        save(to: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper", for: .saveOperation) { error in
+        save(to: url, ofType: fileType ?? taskPaperType, for: .saveOperation) { error in
             // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
             Swift.Task { @MainActor in
                 if let error {
@@ -234,7 +248,7 @@ final class StandOutDocument: NSDocument {
     func revertFromDisk() {
         guard let url = fileURL else { return }
         do {
-            try revert(toContentsOf: url, ofType: fileType ?? "com.ttscoff.standout.taskpaper")
+            try revert(toContentsOf: url, ofType: fileType ?? taskPaperType)
             state.showConflict = false
         } catch {
             presentError(error)

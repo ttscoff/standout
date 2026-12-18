@@ -1,0 +1,156 @@
+/* Sparkle update window and hosted release notes for StandOut.
+   Sized for the narrow Sparkle web view. Magenta and cyan follow the app icon. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f7f4f8;
+  --surface: #ffffff;
+  --fg: #1c1720;
+  --muted: #6b6270;
+  --accent: #c44aa8;
+  --accent-2: #1aa8b8;
+  --rule: rgba(196, 74, 168, 0.28);
+  --chip: rgba(196, 74, 168, 0.1);
+  --code-bg: #f0eaf1;
+  --shadow: 0 10px 30px rgba(28, 23, 32, 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141218;
+    --surface: #1c1822;
+    --fg: #f3eef4;
+    --muted: #b3a8b6;
+    --accent: #e58ad0;
+    --accent-2: #5ed4e0;
+    --rule: rgba(229, 138, 208, 0.35);
+    --chip: rgba(229, 138, 208, 0.14);
+    --code-bg: #26212c;
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0 auto;
+  padding: 22px 24px 36px;
+  max-width: 40rem;
+  box-sizing: border-box;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-size: 14.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  margin: 0 0 16px;
+  padding: 0 0 12px;
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, var(--accent), var(--accent-2)) 1;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+h2,
+h3 {
+  margin: 22px 0 8px;
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+h4 {
+  display: inline-block;
+  margin: 16px 0 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+p {
+  margin: 0 0 10px;
+}
+
+p.meta,
+body > p:first-of-type {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+ul,
+ol {
+  margin: 0 0 10px;
+  padding-left: 1.2em;
+}
+
+li {
+  margin: 0.4em 0;
+}
+
+li strong {
+  font-weight: 650;
+}
+
+a {
+  color: var(--accent-2);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code {
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: var(--code-bg);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--code-bg);
+}
+
+pre code {
+  padding: 0;
+  background: none;
+}
+
+blockquote {
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: var(--chip);
+  color: var(--muted);
+}
+
+hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 18px 0;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}

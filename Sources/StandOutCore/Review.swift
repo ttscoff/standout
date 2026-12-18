@@ -124,6 +124,18 @@ public enum ReviewAction: Equatable {
     case end
 }
 
+/// A note typed on the task screen is only stored when Return submits the field.
+/// Leaving that screen has to save the typed text first, or it disappears.
+public func reviewActions(saving note: String, before action: ReviewAction) -> [ReviewAction] {
+    if case .addNote(let text) = action {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.isEmpty ? [] : [.addNote(body)]
+    }
+    let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return [action] }
+    return [.addNote(trimmed), action]
+}
+
 public struct ReviewUpdate: Equatable {
     public var document: Document
     public var state: ReviewState

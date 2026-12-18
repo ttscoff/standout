@@ -1,0 +1,4 @@
+// Public EdDSA key for Sparkle. The private key stays in the login keychain
+// under the account "standout" (generate_keys / generate_appcast --account standout).
+// Do not put the private key in this file.
+SU_PUBLIC_ED_KEY = llhxtnkVz8rAkWz2XjHNm3KbZs+NNE8e67fZoCKO5IM=

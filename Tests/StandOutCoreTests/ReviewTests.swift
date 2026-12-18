@@ -359,3 +359,36 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
         return false
     })
 }
+
+@Test func aTypedNoteIsSavedWhenLeavingTheTask() throws {
+    var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    for action in reviewActions(saving: "Called Tuesday", before: .done) {
+        act(&harness, action)
+    }
+    let text = serialize(harness.document)
+    #expect(text.contains("Called Tuesday"))
+    #expect(harness.state.phase == .list)
+}
+
+@Test func endingReviewKeepsATypedNote() throws {
+    var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    for action in reviewActions(saving: "Called Tuesday", before: .end) {
+        act(&harness, action)
+    }
+    #expect(harness.ended)
+    #expect(serialize(harness.document).contains("Called Tuesday"))
+}
+
+@Test func aBlankNoteFieldAddsNothing() throws {
+    var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    for action in reviewActions(saving: "   ", before: .back) {
+        act(&harness, action)
+    }
+    #expect(harness.state.phase == .list)
+    #expect(!serialize(harness.document).contains("   "))
+    let alpha = try #require(task(id: harness.state.taskIDs[0], in: harness.document))
+    #expect(alpha.children.isEmpty)
+}
