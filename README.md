@@ -60,6 +60,6 @@ A dismissed task stays on its page with an orange dot. **Re-enter** copies it to
 
 Open the disk image and drag StandOut to your Applications folder. Check for Updates, in the StandOut menu, looks for a newer release.
 
-Download the current disk image from the [StandOut project page](https://brettterpstra.com/projects/standout/).
+Download [StandOut.dmg](https://github.com/ttscoff/standout/releases/latest/download/StandOut.dmg), or get it from the [StandOut project page](https://brettterpstra.com/projects/standout/).
 
 The source is on [GitHub](https://github.com/ttscoff/standout). Bugs and requests go on the [issues page](https://github.com/ttscoff/standout/issues).

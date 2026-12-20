@@ -4,6 +4,7 @@ readme: src/_README.md
 changelog: CHANGELOG.md
 download_title: StandOut
 download_id: 133
+download_url: https://github.com/ttscoff/standout/releases/latest/download/StandOut.dmg
 sparkle_version: 2.11.0
 sparkle_feed: https://updates.brettterpstra.com/standout.xml
 sparkle_appcast: standout.xml
@@ -106,7 +107,7 @@ export SPARKLE_KEY_ACCOUNT="[%sparkle_key_account]"
 
 ## Deploy (increment:patch)
 
-Bumps the version, updates `CHANGELOG.md` with `changelog -u`, builds a Developer ID release, notarizes it, zips it without AppleDouble files, writes `standout.xml`, and uploads the zip, release notes, and feed to S3. After a successful publish, commits the version files and changelog as `Release X.Y.Z (BUILD)` and creates annotated tag `X.Y.Z` if it does not already exist. Then it updates the StandOut project page and changelog on the blog, and updates the download row. A failure stops the rest, so a failed publish does not commit or tag. The tag is not pushed.
+Bumps the version, updates `CHANGELOG.md` with `changelog -u`, builds a Developer ID release, notarizes it, zips it without AppleDouble files, writes `standout.xml`, and uploads the zip, release notes, and feed to S3. Then it builds a notarized `StandOut.dmg`, commits the version files and changelog as `Release X.Y.Z (BUILD)`, and creates annotated tag `X.Y.Z` if it does not already exist. After the tag, it pushes the tag, attaches `StandOut.dmg` to the GitHub release, updates the StandOut project page and changelog on the blog, and points the download row at the latest GitHub disk image. A failure stops the rest, so a failed publish does not commit or tag.
 
 `howzit -r deploy` bumps the patch number. `howzit -r deploy -- none` ships the version already in `project.yml` (use that for the first public build if 1.0 should be the version on the feed, and when a publish fails after the bump).
 
@@ -155,9 +156,15 @@ Versioned zips are cached for a year. `standout.xml` is cached for 60 seconds. R
 
 @run?(SPARKLE_S3_BUCKET="[%s3_bucket]" SPARKLE_S3_REGION="[%s3_region]" CLOUDFRONT_DISTRIBUTION_ID="[%cloudfront_id]" SPARKLE_FEED_URL="[%sparkle_feed]" SPARKLE_APPCAST="[%sparkle_appcast]" SPARKLE_KEY_ACCOUNT="[%sparkle_key_account]" SPARKLE_DOWNLOAD_PREFIX="[%download_prefix]" SPARKLE_NOTES_PREFIX="[%notes_prefix]" ./scripts/publish-update.sh)
 
+### Build disk image
+
+Builds `build/StandOut.dmg` from the stapled app with the DropDMG configuration named StandOut. The file name stays `StandOut.dmg`. DropDMG signs the image with Developer ID. The script then notarizes and staples the DMG. DropDMG talks to its own app, so run Deploy from Terminal if this step fails in Cursor.
+
+@run(./scripts/make-dmg.sh)
+
 ### Tag release
 
-Commits `project.yml`, the Xcode project, and `CHANGELOG.md` when this topic changed them, then creates an annotated git tag named with the marketing version. The tag message is the changelog entry for that version. Leaves an existing tag alone. The tag is not pushed.
+Commits `project.yml`, the Xcode project, and `CHANGELOG.md` when this topic changed them, then creates an annotated git tag named with the marketing version. The tag message is that version's section from `CHANGELOG.md`. Leaves an existing tag alone. GitHub release pushes the tag.
 
 ```run
 #!/usr/bin/env bash
@@ -190,19 +197,24 @@ if git rev-parse -q --verify "refs/tags/$MARKETING" >/dev/null; then
 else
   echo "→ tag $MARKETING"
   notes="$(mktemp -t standout-tag)"
-  changelog -v "$MARKETING" StandOut > "$notes"
+  ./scripts/changelog-section.sh "$MARKETING" > "$notes"
   git tag -a "$MARKETING" --cleanup=verbatim -F "$notes"
   rm -f "$notes"
-  echo "  tagged $MARKETING (push with: git push && git push origin $MARKETING)"
+  echo "  tagged $MARKETING"
 fi
 ```
+
+### GitHub release
+
+Pushes the current branch and the version tag, then creates the GitHub release if it does not exist. Release notes are that version's section from `CHANGELOG.md`. Attaches `build/StandOut.dmg` as `StandOut.dmg`. A later release with the same file name is what `releases/latest/download/StandOut.dmg` serves.
+
+@run(./scripts/github-release.sh)
 
 @include(Update GitHub README)
 @include(Update Blog Project)
 @include(Update Download)
 
 @after
-- Push the release commit and tag (`git push && git push origin X.Y.Z`)
 - Deploy the blog with the new project page, changelog, and download
 @end
 
@@ -232,7 +244,7 @@ puts "Wrote #{dest}"
 
 ## Update Download
 
-Updates the StandOut row in `~/Sites/dev/bt/downloads.csv`. The file name is `StandOut-VERSION-BUILD.dmg`, from `project.yml`. The row is rewritten in place. This does not commit or push the blog.
+Updates the StandOut row in `~/Sites/dev/bt/downloads.csv`. The file URL is `[%download_url]`. The row is rewritten in place. This does not commit or push the blog.
 
 ```run
 #!/usr/bin/env ruby
@@ -242,8 +254,7 @@ require 'csv'
 
 project = File.read('project.yml')
 version = project[/MARKETING_VERSION:\s*"([^"]+)"/, 1]
-build = project[/CURRENT_PROJECT_VERSION:\s*(\d+)/, 1]
-raise 'could not read version from project.yml' if version.to_s.empty? || build.to_s.empty?
+raise 'could not read MARKETING_VERSION from project.yml' if version.to_s.empty?
 
 path = File.expand_path('~/Sites/dev/bt/downloads.csv')
 lines = File.readlines(path)
@@ -251,13 +262,13 @@ index = lines.index { |line| line.start_with?('133,') || line.split(',', 3)[1] =
 raise 'StandOut download row not found' unless index
 
 row = CSV.parse_line(lines[index])
-row[2] = "/downloads/StandOut-#{version}-#{build}.dmg"
+row[2] = '[%download_url]'
 row[3] = version
 row[6] = '/images/projecticons/standout.png'
 row[7] = Time.now.strftime('%a %b %d %H:%M:%S %z %Y')
 lines[index] = CSV.generate_line(row)
 File.write(path, lines.join)
-puts "Updated StandOut download to #{version} (#{build})"
+puts "Updated StandOut download to #{version}"
 ```
 
 ## Set up the updates CDN

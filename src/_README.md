@@ -68,7 +68,7 @@ Open the disk image and drag StandOut to your Applications folder. Check for Upd
 
 <!--JEKYLL{% download 133 %}-->
 <!--GITHUB-->
-Download the current disk image from the [StandOut project page](https://brettterpstra.com/projects/standout/).
+Download [StandOut.dmg](https://github.com/ttscoff/standout/releases/latest/download/StandOut.dmg), or get it from the [StandOut project page](https://brettterpstra.com/projects/standout/).
 
 The source is on [GitHub](https://github.com/ttscoff/standout). Bugs and requests go on the [issues page](https://github.com/ttscoff/standout/issues).
 <!--END GITHUB-->
