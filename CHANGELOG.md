@@ -1,3 +1,30 @@
+### 1.0.7
+
+2026-12-20 11:33
+
+#### CHANGED
+
+- A **blank line** is not kept: Return on an empty line does nothing, and leaving the line empty removes it.
+- **Backspace** at the start of a line moves to the end of the previous task or note.
+- **Notes** show in lighter gray on the notebook page.
+- **Review** uses the notebook wood background, slightly transparent cards, and faded finished tasks.
+
+#### NEW
+
+- Empty notebook lines show **Enter a task**, and a note line shows **Add a note**.
+- **Tab** turns the current line into a note under the task above it, and **Shift-Tab** turns a note back into a task.
+- **Notes** can be edited on the page.
+- **Edit** has a select-all checkbox at the top of the page, and **Re-enter** copies every selected task to the end of the list.
+
+#### IMPROVED
+
+- Empty lines are removed before **Review** starts.
+- Done tasks use a **thicker strikethrough**.
+
+#### FIXED
+
+- **Open Recent** lists files you opened lately.
+
 ### 1.0.6
 
 2026-12-20 11:30
