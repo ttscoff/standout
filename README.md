@@ -29,15 +29,15 @@ A StandOut document is a TaskPaper file. Each top-level list is a notebook, such
 
 Each notebook is a stack of paper pages. A page holds up to 30 tasks. When the open page is full, the next task starts a new page. The plus button beside the page numbers starts a new page sooner. Page numbers turn the page, and a swipe does the same.
 
-Type a task on the page. Return starts the next line. A note under a task is indented and stays with that task. Done tasks are crossed off and stay on the page where you finished them.
+Type a task on the page. The last line, and the first line of a new document, shows Enter a task. Return starts the next line. A blank line is not kept: Return on an empty line does nothing, and leaving the line empty removes it. Backspace at the start of a line moves to the end of the previous task or note. Tab turns the current line into a note: the line indents and the placeholder becomes Add a note. Any line that starts with a tab is a note, shown in lighter gray, and it stays with the task above it. Shift-Tab turns a note back into a task. Done tasks are crossed off and stay on the page where you finished them.
 
-The file saves as you work. StandOut reopens the last list when you launch it. You can also open a TaskPaper file from TaskPaper or another editor.
+The file saves as you work. StandOut reopens the last list when you launch it. File > Open Recent shows files you opened lately. You can also open a TaskPaper file from TaskPaper or another editor.
 
 Search hides lines that do not match. It does not change the list.
 
 ## Review
 
-**Review** starts a pass through the notebook you are looking at. The page shows its tasks as cards. Click the task that stands out. That task opens on its own, with its notes.
+**Review** starts a pass through the notebook you are looking at. Empty lines are removed first. The page shows its tasks as cards on the same wood background as the notebook. Finished tasks are faded so they are easy to scan past. Click the task that stands out. That task opens on its own, with its notes.
 
 - **Done** crosses the task off.
 - **Done for now** lets you rephrase it. The new line goes to the end of the list, and the original is crossed off. A note you add on that screen goes with the new line.
@@ -54,7 +54,7 @@ A dismissed task stays on its page with an orange dot. **Re-enter** copies it to
 
 ## Editing several tasks
 
-**Edit** turns on checkboxes. You can delete, check off, uncheck, copy, or paste the checked tasks. Paste also accepts a TaskPaper list or a plain list with one task on each line. Undo and Redo are in the Edit menu.
+**Edit** turns on checkboxes. The checkbox at the top of that column selects every task on the page. When any task is selected, that checkbox is checked, and clearing it deselects them. You can delete, check off, uncheck, copy, re-enter, or paste the checked tasks. Re-enter copies every selected task to the end of the list. Paste also accepts a TaskPaper list or a plain list with one task on each line. Undo and Redo are in the Edit menu.
 
 ## Download {#download}
 

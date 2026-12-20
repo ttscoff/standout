@@ -1,24 +1,17 @@
-Add notebook tabs, Edit mode, Undo, and paste fixes
+Add placeholders, Tab notes, and Review polish
 
-@new **Notebook tabs** switch lists, and you can rename a tab or add a notebook from the plus tab.
-@new Click a **blank line** on the page to add a task.
-@new **Edit** lets you check tasks and Delete, Check off, Uncheck, Copy, or Paste them together.
-@new **Undo** and Redo restore notebook edits and review actions.
-@new **Open in** opens the current file in TaskPaper or another editor.
-@changed The notebook uses **Gochi Hand**, a wood background, and punched holes that show the window.
-@changed Switching **pages** no longer curls the page.
-@changed The **Add to the list** field is gone. Type on the page instead.
-@changed **Return** on a full page starts the next page.
-@changed **Scrolling** moves the paper, rules, holes, and text together. The wood and tabs stay fixed.
-@changed **Dismissed** tasks show an orange dot and are no longer dimmed.
-@improved **Paste** turns a plain list into tasks.
-@improved A **paste** past 30 tasks continues on the next page.
-@fixed **TaskPaper paste** drops the leading dash and keeps an indented note under its task.
-@fixed Pasting into a **blank line** uses that line for the first pasted item.
-@fixed **Quit** asks Save, Revert, or Cancel when the file changed on disk.
-@fixed **Nothing stands out** ends Review when the open page is the only active page.
-@fixed A note typed on **Done for now** is kept with the new task.
+@new Empty notebook lines show **Enter a task**, and a note line shows **Add a note**.
+@new **Tab** turns the current line into a note under the task above it, and **Shift-Tab** turns a note back into a task.
+@new **Notes** can be edited on the page.
+@new **Edit** has a select-all checkbox at the top of the page, and **Re-enter** copies every selected task to the end of the list.
+@fixed **Open Recent** lists files you opened lately.
+@changed A **blank line** is not kept: Return on an empty line does nothing, and leaving the line empty removes it.
+@changed **Backspace** at the start of a line moves to the end of the previous task or note.
+@changed **Notes** show in lighter gray on the notebook page.
+@changed **Review** uses the notebook wood background, slightly transparent cards, and faded finished tasks.
+@improved Empty lines are removed before **Review** starts.
+@improved Done tasks use a **thicker strikethrough**.
 
-Tests cover blank-line paste, TaskPaper notes, paste overflow, Undo-related model changes, and Done for now notes.
-README and build notes describe the app and the blog update steps.
-Version is 1.0.3 (4).
+Tests cover empty-task removal, Tab and Shift-Tab conversion, note editing, and Review dropping empty tasks.
+README describes the notebook, Review, and Edit changes.
+Version is 1.0.6 (7).

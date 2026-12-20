@@ -324,6 +324,29 @@ func opened(_ text: String) throws -> Document {
     #expect(serialize(document).contains("- Beta"))
 }
 
+@Test func committingAnEmptyTaskRemovesTheLine() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t-"]))
+    let blank = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).last)
+    document = replaceTaskText("   ", taskID: blank.id, in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha"])
+}
+
+@Test func removingEmptyTasksKeepsTheirNotes() throws {
+    var document = try opened(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha",
+        "\t\t-",
+        "\t\t\tKeep this note",
+        "\t\t- Beta"
+    ]))
+    document = removeEmptyTasks(in: document)
+    let page = pages(of: notebooks(in: document)[0])[0]
+    #expect(directTasks(of: page).map(\.text) == ["Alpha", "Beta"])
+    #expect(serialize(document).contains("\t\tKeep this note"))
+}
+
 @Test func addingNotebookTwiceNumbersTheSecondAndCaptureLandsThere() {
     var document = addNotebook(name: "Notebook", in: Document())
     document = addNotebook(name: "Notebook", in: document)
@@ -358,4 +381,76 @@ func opened(_ text: String) throws -> Document {
     #expect(!visible.contains(tasks[0].id))
     #expect(visible.contains(tasks[1].id))
     #expect(visibleIDs(in: document, matching: "  ") == nil)
+}
+
+@Test func tabConvertsATaskIntoANoteUnderThePreviousTask() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t- Beta"]))
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    let converted = convertTaskToNote(tasks[1].id, in: document)
+    document = converted.document
+    #expect(serialize(document).contains("\t\t- Alpha\n\t\t\tBeta\n"))
+    #expect(directTasks(of: pages(of: notebooks(in: document)[0])[0]).map(\.text) == ["Alpha"])
+    #expect(converted.noteID == tasks[1].id)
+    #expect(converted.parentID == tasks[0].id)
+}
+
+@Test func tabOnTheFirstTaskMakesAPageNote() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let converted = convertTaskToNote(alpha.id, in: document)
+    document = converted.document
+    #expect(serialize(document).contains("\t\tAlpha\n"))
+    #expect(directTasks(of: pages(of: notebooks(in: document)[0])[0]).isEmpty)
+    #expect(converted.parentID == pages(of: notebooks(in: document)[0])[0].id)
+}
+
+@Test func tabMovesATaskNotesOntoThePreviousTask() throws {
+    var document = try opened(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha",
+        "\t\t- Beta",
+        "\t\t\tA detail"
+    ]))
+    let beta = directTasks(of: pages(of: notebooks(in: document)[0])[0])[1]
+    document = convertTaskToNote(beta.id, in: document).document
+    #expect(serialize(document).contains("\t\t- Alpha\n\t\t\tBeta\n\t\t\tA detail\n"))
+}
+
+@Test func shiftTabConvertsANoteBackIntoATask() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t\tBeta"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let note = try #require(alpha.children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    let converted = convertNoteToTask(note.id, today: "2026-12-20", in: document)
+    document = converted.document
+    #expect(directTasks(of: pages(of: notebooks(in: document)[0])[0]).map(\.text) == ["Alpha", "Beta"])
+    #expect(converted.taskID == note.id)
+}
+
+@Test func emptyTaskNoteBelongsToThePreviousTask() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t- Bravo"]))
+    let bravo = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).last)
+    let inserted = insertSibling(after: bravo.id, today: "2026-12-20", in: document)
+    document = inserted.document
+    let emptyID = try #require(inserted.taskID)
+    let parent = try #require(noteParent(forTask: emptyID, in: document))
+    #expect(parent.id == bravo.id)
+    #expect(parent.depth == 3)
+    document = deleteBlock(id: emptyID, in: document)
+    #expect(noteParent(forTask: emptyID, in: document) == nil)
+}
+
+@Test func editingANoteRewritesThatLine() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha", "\t\t\tOld"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let note = try #require(alpha.children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    document = replaceNoteText("New detail", noteID: note.id, in: document)
+    #expect(serialize(document).contains("\t\t\tNew detail\n"))
+    #expect(!serialize(document).contains("Old"))
 }

@@ -303,7 +303,15 @@ final class StandOutDocument: NSDocument {
     }
 
     func beginReview(notebookID: UUID) {
-        guard let document = state.file.document else { return }
+        commitPendingText()
+        guard var document = state.file.document else { return }
+        let cleaned = removeEmptyTasks(in: document)
+        if cleaned != document {
+            editDocument(actionName: "Delete") { doc in
+                doc = removeEmptyTasks(in: doc)
+            }
+            document = state.file.document ?? cleaned
+        }
         let stored = fileURL.flatMap { PlaceStore.load(path: $0.path) } ?? state.review
         let target = notebooks(in: document).first { $0.id == notebookID }
         state.review = startReview(

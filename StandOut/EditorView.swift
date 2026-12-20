@@ -13,6 +13,9 @@ struct EditorView: View {
     @State private var checked: Set<UUID> = []
     @FocusState private var noteID: UUID?
     @State private var paperScroll: CGFloat = 0
+    @State private var entryLineID = UUID()
+    @State private var draftNote: DraftNote?
+    @State private var caretAtEndID: UUID?
 
     init(document: StandOutDocument) {
         self.document = document
@@ -152,12 +155,11 @@ struct EditorView: View {
         if state.caretNotebookID != item.notebookID {
             state.caretNotebookID = item.notebookID
         }
+        if focusedID != item.id { focusedID = item.id }
         if item.role == .note {
-            if focusedID != nil { focusedID = nil }
             if noteID != item.id { noteID = item.id }
-        } else {
-            if noteID != nil { noteID = nil }
-            if focusedID != item.id { focusedID = item.id }
+        } else if noteID != nil {
+            noteID = nil
         }
     }
 
@@ -166,6 +168,15 @@ struct EditorView: View {
         switch item.role {
         case .task:
             guard let existing = StandOutCore.task(id: item.id, in: model) else { return }
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                document.editDocument(actionName: "Delete") { doc in
+                    doc = replaceTaskText("", taskID: item.id, in: doc)
+                }
+                if state.caretID == item.id { state.caretID = nil }
+                if focusedID == item.id { focusedID = nil }
+                return
+            }
             guard existing.text != title else { return }
             document.editDocument(actionName: "Edit") { doc in
                 doc = replaceTaskText(title, taskID: item.id, in: doc)
@@ -186,7 +197,19 @@ struct EditorView: View {
                 state.caretNotebookID = item.id
             }
         case .note:
-            break
+            if draftNote?.id == item.id {
+                commitDraftNote(title)
+                return
+            }
+            guard let model = state.file.document else { return }
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                delete(item.id)
+                return
+            }
+            document.editDocument(actionName: "Edit Note") { doc in
+                doc = replaceNoteText(trimmed, noteID: item.id, in: doc)
+            }
         }
     }
 
@@ -226,6 +249,179 @@ struct EditorView: View {
         state.caretID = newID
         focusedID = newID
         noteID = nil
+    }
+
+    private func submitLine(_ item: OutlineItem, text: String) {
+        if item.role == .note {
+            startTaskAfterNote(item)
+            return
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            focusedID = entryLineID
+            state.caretID = entryLineID
+            noteID = nil
+            return
+        }
+        if item.id == entryLineID {
+            beginBlankLine(on: nil, notebook: notebookItem(for: item))
+            return
+        }
+        submitTask(item.id)
+    }
+
+    private func notebookItem(for item: OutlineItem) -> OutlineItem {
+        OutlineItem(
+            id: item.notebookID ?? item.id,
+            role: .notebook,
+            depth: 0,
+            notebookName: item.notebookName,
+            notebookID: item.notebookID,
+            title: item.notebookName ?? "",
+            extraTags: "",
+            pageStatus: "",
+            done: false,
+            dismissedTask: false
+        )
+    }
+
+    private func indentLine(_ item: OutlineItem, text: String) {
+        guard !editing, !searching else { return }
+        if item.role == .note { return }
+        guard item.role == .task else { return }
+        var taskID = item.id
+        if item.id == entryLineID {
+            beginBlankLine(on: nil, notebook: notebookItem(for: item))
+            guard let created = focusedID else { return }
+            taskID = created
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            startDraftNote(replacing: taskID, notebook: item)
+            return
+        }
+        if item.id != entryLineID {
+            commit(text, item: item)
+        }
+        var noteIDToFocus: UUID?
+        document.editDocument(actionName: "Add Note") { doc in
+            let converted = convertTaskToNote(taskID, in: doc)
+            doc = converted.document
+            noteIDToFocus = converted.noteID
+        }
+        guard let noteIDToFocus else { return }
+        draftNote = nil
+        state.caretID = noteIDToFocus
+        focusedID = noteIDToFocus
+        noteID = noteIDToFocus
+    }
+
+    private func startDraftNote(replacing taskID: UUID, notebook item: OutlineItem) {
+        guard let model = state.file.document else { return }
+        guard let parent = StandOutCore.noteParent(forTask: taskID, in: model) else { return }
+        if StandOutCore.task(id: taskID, in: model) != nil {
+            document.editDocument(actionName: "Add Note") { doc in
+                doc = deleteBlock(id: taskID, in: doc)
+            }
+        }
+        let draft = DraftNote(
+            id: UUID(),
+            parentID: parent.id,
+            depth: parent.depth,
+            notebookName: item.notebookName,
+            notebookID: item.notebookID
+        )
+        draftNote = draft
+        state.caretID = draft.id
+        focusedID = draft.id
+        noteID = draft.id
+    }
+
+    private func outdentLine(_ item: OutlineItem, text: String) {
+        guard item.role == .note, !editing else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if draftNote?.id == item.id {
+            if trimmed.isEmpty {
+                draftNote = nil
+                beginBlankLine(on: nil, notebook: notebookItem(for: item))
+                return
+            }
+            commitDraftNote(text)
+        } else {
+            commit(text, item: item)
+        }
+        var taskID: UUID?
+        document.editDocument(actionName: "Make Task") { doc in
+            let converted = convertNoteToTask(item.id, today: todayStamp(), in: doc)
+            doc = converted.document
+            taskID = converted.taskID
+        }
+        draftNote = nil
+        guard let taskID else { return }
+        showPage(containing: taskID)
+        state.caretID = taskID
+        focusedID = taskID
+        noteID = nil
+    }
+
+    private func commitDraftNote(_ text: String) {
+        guard let draft = draftNote else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        draftNote = nil
+        guard !trimmed.isEmpty else { return }
+        document.editDocument(actionName: "Add Note") { doc in
+            doc = appendNote(Note(id: draft.id, text: trimmed), to: draft.parentID, in: doc)
+        }
+    }
+
+    private func startTaskAfterNote(_ item: OutlineItem) {
+        if draftNote?.id == item.id {
+            draftNote = nil
+        }
+        beginBlankLine(on: nil, notebook: notebookItem(for: item))
+    }
+
+    private func currentPageEntries(for item: OutlineItem) -> [OutlineItem] {
+        guard let model = state.file.document,
+              let notebookID = item.notebookID,
+              let group = notebookGroups(outlineItems(in: model, search: state.search)).first(where: { $0.id == notebookID })
+        else { return [] }
+        let tabs = pageTabs(for: notebookID, in: model)
+        let sheets = paperPages(group.rows)
+        let current = displayPage(notebookID: notebookID, tabs: tabs, sheets: sheets)
+        let rows = pageRows(current: current, sheets: sheets, loose: group.rows, hasPages: !tabs.isEmpty)
+        return visibleRows(rows, notebook: group.notebook).filter { $0.role == .task || $0.role == .note }
+    }
+
+    private func moveToPreviousEntry(from item: OutlineItem) {
+        let entries = currentPageEntries(for: item)
+        guard let index = entries.firstIndex(where: { $0.id == item.id }), index > 0 else { return }
+        let previous = entries[index - 1]
+        caretAtEndID = previous.id
+        select(previous)
+        DispatchQueue.main.async {
+            if self.caretAtEndID == previous.id {
+                self.caretAtEndID = nil
+            }
+        }
+    }
+
+    private func deleteLine(_ item: OutlineItem) {
+        if item.id == entryLineID { return }
+        if draftNote?.id == item.id {
+            draftNote = nil
+            focusedID = nil
+            noteID = nil
+            return
+        }
+        delete(item.id)
+    }
+
+    private func resignLine(_ item: OutlineItem) {
+        if draftNote?.id == item.id, focusedID != item.id {
+            draftNote = nil
+        }
+        resignFocus(item.id)
     }
 
     private func showPage(containing taskID: UUID) {
@@ -307,6 +503,32 @@ struct EditorView: View {
         }
     }
 
+    private func selectableTaskIDs(in rows: [OutlineItem]) -> [UUID] {
+        rows.filter { $0.role == .task && $0.id != entryLineID }.map(\.id)
+    }
+
+    private func selectAllCheckbox(for rows: [OutlineItem]) -> some View {
+        let ids = selectableTaskIDs(in: rows)
+        let anySelected = ids.contains { checked.contains($0) }
+        return Button {
+            if anySelected {
+                checked.subtract(ids)
+            } else {
+                checked.formUnion(ids)
+            }
+        } label: {
+            Image(systemName: anySelected ? "checkmark.square.fill" : "square")
+                .font(.system(size: 14))
+                .foregroundStyle(Color(nsColor: Paper.ink))
+                .frame(width: 18, height: Paper.line)
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 56)
+        .disabled(ids.isEmpty)
+        .accessibilityLabel(anySelected ? "Deselect all" : "Select all")
+        .help(anySelected ? "Deselect All" : "Select All")
+    }
+
     private func editBar(pageID: UUID?) -> some View {
         HStack(spacing: 8) {
             Button("Delete", action: deleteChecked)
@@ -316,6 +538,8 @@ struct EditorView: View {
             Button("Uncheck", action: uncheckChecked)
                 .disabled(checked.isEmpty)
             Button("Copy", action: copyChecked)
+                .disabled(checked.isEmpty)
+            Button("Re-enter", action: reenterChecked)
                 .disabled(checked.isEmpty)
             Button("Paste") { pasteChecked(onto: pageID) }
                 .keyboardShortcut("v", modifiers: .command)
@@ -375,6 +599,58 @@ struct EditorView: View {
                 doc = paste(text, onto: pageID, in: doc)
             }
         }
+    }
+
+    private func selectedTasksInOrder(in model: StandOutCore.Document) -> [Task] {
+        var tasks: [Task] = []
+        func walk(_ blocks: [Block]) {
+            for block in blocks {
+                switch block {
+                case .task(let task):
+                    if checked.contains(task.id) {
+                        tasks.append(task)
+                    }
+                    walk(task.children)
+                case .project(let project):
+                    walk(project.children)
+                default:
+                    break
+                }
+            }
+        }
+        walk(model.blocks)
+        return tasks
+    }
+
+    private func reenterChecked() {
+        guard let model = state.file.document else { return }
+        guard let target = addressedNotebook(
+            caretName: state.caretNotebook,
+            caretID: state.caretNotebookID,
+            in: model
+        ) else { return }
+        let tasks = selectedTasksInOrder(in: model).filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !tasks.isEmpty else { return }
+        let before = target.id.flatMap { storedOrOpenPage(notebookID: $0, tabs: pageTabs(for: $0, in: model)) }
+        let today = todayStamp()
+        document.editDocument(actionName: "Re-enter") { doc in
+            for task in tasks {
+                doc = StandOutCore.reenter(task.text, notebook: target.name, today: today, in: doc)
+            }
+        }
+        checked = []
+        showOpenPage(notebookID: target.id, name: target.name, from: before)
+        guard let updated = state.file.document,
+              let notebook = notebooks(in: updated).first(where: { $0.id == target.id || $0.name == target.name }),
+              let page = pages(of: notebook).first(where: { hasTag($0.tags, "open") }),
+              let last = directTasks(of: page).last else { return }
+        state.caretNotebook = notebook.name
+        state.caretNotebookID = notebook.id
+        state.caretID = last.id
+        focusedID = nil
+        noteID = nil
     }
 
     private func reenter(_ item: OutlineItem) {
@@ -469,20 +745,49 @@ struct EditorView: View {
             focused: !editing && focusedID == item.id,
             editing: editing && item.role == .task,
             checked: checked.contains(item.id),
+            caretAtEnd: caretAtEndID == item.id,
             noteFocus: $noteID,
             onSelect: {
                 if editing, item.role == .task {
                     toggleChecked(item.id)
+                } else if item.id == entryLineID {
+                    beginBlankLine(on: nil, notebook: notebookItem(for: item))
                 } else {
                     select(item)
                 }
             },
-            onCommit: { commit($0, item: item) },
-            onSubmit: { submitTask(item.id) },
+            onCommit: { text in
+                if item.id == entryLineID {
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { return }
+                    beginBlankLine(on: nil, notebook: notebookItem(for: item))
+                    if let created = focusedID, let model = state.file.document,
+                       let task = StandOutCore.task(id: created, in: model) {
+                        commit(text, item: OutlineItem(
+                            id: task.id,
+                            role: .task,
+                            depth: 2,
+                            notebookName: item.notebookName,
+                            notebookID: item.notebookID,
+                            title: task.text,
+                            extraTags: "",
+                            pageStatus: "",
+                            done: false,
+                            dismissedTask: false
+                        ))
+                    }
+                    return
+                }
+                commit(text, item: item)
+            },
+            onSubmit: { submitLine(item, text: $0) },
             onPaste: { pasteAfter(item.id, text: $0) },
-            onDelete: { delete(item.id) },
-            onResign: { resignFocus(item.id) },
-            onReenter: { reenter(item) }
+            onDelete: { deleteLine(item) },
+            onResign: { resignLine(item) },
+            onReenter: { reenter(item) },
+            onTab: { indentLine(item, text: $0) },
+            onBacktab: { outdentLine(item, text: $0) },
+            onMoveToPrevious: { moveToPreviousEntry(from: item) }
         )
     }
 
@@ -495,6 +800,11 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 notebookHeader(group.notebook, tabs: tabs, sheets: sheets, current: current)
                     .background(Paper.yellow)
+                    .overlay(alignment: .bottomLeading) {
+                        if editing {
+                            selectAllCheckbox(for: rows)
+                        }
+                    }
                 GeometryReader { geo in
                     ScrollView {
                         scrollingPaper(rows: rows, current: current, notebook: group.notebook, minHeight: geo.size.height)
@@ -538,8 +848,9 @@ struct EditorView: View {
     }
 
     private func scrollingPaper(rows: [OutlineItem], current: UUID?, notebook: OutlineItem, minHeight: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            ForEach(rows) { item in
+        let displayRows = visibleRows(rows, notebook: notebook)
+        return VStack(spacing: 0) {
+            ForEach(displayRows) { item in
                 outlineRow(item, contentDepth: 2)
             }
             Color.clear
@@ -547,6 +858,7 @@ struct EditorView: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     guard !editing else { return }
+                    if draftNote != nil { draftNote = nil }
                     beginBlankLine(on: current, notebook: notebook)
                 }
                 .accessibilityLabel("New line")
@@ -559,6 +871,53 @@ struct EditorView: View {
                 RuledLines(startY: Paper.line - 0.5)
             }
         }
+    }
+
+    private func visibleRows(_ rows: [OutlineItem], notebook: OutlineItem) -> [OutlineItem] {
+        var result = rows
+        if let draft = draftNote {
+            let item = OutlineItem(
+                id: draft.id,
+                role: .note,
+                depth: draft.depth,
+                notebookName: draft.notebookName,
+                notebookID: draft.notebookID,
+                title: "",
+                extraTags: "",
+                pageStatus: "",
+                done: false,
+                dismissedTask: false
+            )
+            if let index = result.lastIndex(where: { $0.id == draft.parentID }) {
+                var insert = index + 1
+                while insert < result.count, result[insert].role == .note {
+                    insert += 1
+                }
+                result.insert(item, at: insert)
+            }
+        }
+        if showsEntryLine(rows) {
+            result.append(OutlineItem(
+                id: entryLineID,
+                role: .task,
+                depth: 2,
+                notebookName: notebook.notebookName ?? notebook.title,
+                notebookID: notebook.notebookID ?? notebook.id,
+                title: "",
+                extraTags: "",
+                pageStatus: "",
+                done: false,
+                dismissedTask: false
+            ))
+        }
+        return result
+    }
+
+    private func showsEntryLine(_ rows: [OutlineItem]) -> Bool {
+        guard !searching, !editing, draftNote == nil else { return false }
+        let tasks = rows.filter { $0.role == .task }
+        guard let last = tasks.last else { return true }
+        return !last.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func pageRows(current: UUID?, sheets: [PaperPage], loose: [OutlineItem], hasPages: Bool) -> [OutlineItem] {
@@ -705,6 +1064,14 @@ struct EditorView: View {
     }
 }
 
+private struct DraftNote: Equatable {
+    var id: UUID
+    var parentID: UUID
+    var depth: Int
+    var notebookName: String?
+    var notebookID: UUID?
+}
+
 private struct OutlineItem: Identifiable {
     enum Role {
         case notebook
@@ -725,7 +1092,7 @@ private struct OutlineItem: Identifiable {
     let done: Bool
     let dismissedTask: Bool
 
-    var editable: Bool { role != .note }
+    var editable: Bool { role == .task || role == .note || role == .notebook || role == .project }
     var showsReenter: Bool { role == .task && dismissedTask }
 }
 
@@ -875,7 +1242,8 @@ private enum Paper {
     static let rule = Color(red: 0.36, green: 0.60, blue: 0.86)
     static let ink = NSColor(srgbRed: 0.15, green: 0.17, blue: 0.22, alpha: 1)
     static let fadedInk = NSColor(srgbRed: 0.15, green: 0.17, blue: 0.22, alpha: 0.42)
-    static let noteInk = NSColor(srgbRed: 0.28, green: 0.32, blue: 0.40, alpha: 1)
+    static let placeholder = NSColor(srgbRed: 0.62, green: 0.62, blue: 0.58, alpha: 1)
+    static let noteInk = NSColor(srgbRed: 0.45, green: 0.46, blue: 0.44, alpha: 1)
     static let dismissedMark = Color(red: 0.93, green: 0.45, blue: 0.08)
 
     static var paragraph: NSParagraphStyle { paragraph(hanging: false) }
@@ -1277,7 +1645,7 @@ private func ruledString(
         .paragraphStyle: paragraph
     ]
     if strikethrough {
-        attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+        attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue | NSUnderlineStyle.thick.rawValue
     }
     return NSAttributedString(string: text, attributes: attributes)
 }
@@ -1300,12 +1668,12 @@ private struct RuledLines: View {
     }
 }
 
-private struct WoodBackground: NSViewRepresentable {
+struct WoodBackground: NSViewRepresentable {
     func makeNSView(context: Context) -> WoodView { WoodView() }
     func updateNSView(_ view: WoodView, context: Context) {}
 }
 
-private final class WoodView: NSView {
+final class WoodView: NSView {
     override var isOpaque: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -1399,14 +1767,18 @@ private struct OutlineRowView: View {
     let focused: Bool
     var editing: Bool = false
     var checked: Bool = false
+    var caretAtEnd: Bool = false
     var noteFocus: FocusState<UUID?>.Binding
     let onSelect: () -> Void
     let onCommit: (String) -> Void
-    let onSubmit: () -> Void
+    let onSubmit: (String) -> Void
     let onPaste: (String) -> Void
     let onDelete: () -> Void
     let onResign: () -> Void
     let onReenter: () -> Void
+    var onTab: ((String) -> Void)? = nil
+    var onBacktab: ((String) -> Void)? = nil
+    var onMoveToPrevious: (() -> Void)? = nil
 
     var body: some View {
         let row = HStack(alignment: .top, spacing: 6) {
@@ -1423,34 +1795,46 @@ private struct OutlineRowView: View {
             if item.editable {
                 OutlineTextField(
                     text: item.title,
+                    placeholder: placeholder(for: item),
                     emphasized: item.role == .notebook,
                     strikethrough: item.done,
                     dimmed: false,
+                    note: item.role == .note,
                     hanging: item.role == .task || item.role == .note,
                     focused: focused,
                     allowsEditing: !editing,
+                    caretAtEnd: caretAtEnd,
                     onFocus: onSelect,
                     onCommit: onCommit,
-                    onSubmit: item.role == .task ? onSubmit : nil,
+                    onSubmit: onSubmit,
                     onMultilinePaste: item.role == .task && !editing ? onPaste : nil,
-                    onDelete: item.role == .task && !editing ? onDelete : nil,
-                    onResign: onResign
+                    onDelete: (item.role == .task || item.role == .note) && !editing ? onDelete : nil,
+                    onResign: onResign,
+                    onTab: !editing && (item.role == .task || item.role == .note) ? onTab : nil,
+                    onBacktab: !editing && item.role == .note ? onBacktab : nil,
+                    onMoveToPrevious: !editing && (item.role == .task || item.role == .note) ? onMoveToPrevious : nil
                 )
             } else {
                 OutlineTextField(
                     text: item.title,
+                    placeholder: "",
                     emphasized: false,
                     strikethrough: false,
                     dimmed: false,
+                    note: false,
                     hanging: item.role == .task || item.role == .note,
                     focused: false,
                     allowsEditing: false,
+                    caretAtEnd: false,
                     onFocus: onSelect,
                     onCommit: { _ in },
-                    onSubmit: nil,
+                    onSubmit: { _ in },
                     onMultilinePaste: nil,
                     onDelete: nil,
-                    onResign: {}
+                    onResign: {},
+                    onTab: nil,
+                    onBacktab: nil,
+                    onMoveToPrevious: nil
                 )
             }
             if !item.pageStatus.isEmpty {
@@ -1507,22 +1891,34 @@ private struct OutlineRowView: View {
             row
         }
     }
+
+    private func placeholder(for item: OutlineItem) -> String {
+        if item.role == .note { return "Add a note" }
+        if item.role == .task { return "Enter a task" }
+        return ""
+    }
 }
 
 private struct OutlineTextField: NSViewRepresentable {
     var text: String
+    var placeholder: String = ""
     var emphasized: Bool
     var strikethrough: Bool
     var dimmed: Bool
+    var note: Bool = false
     var hanging: Bool = false
     var focused: Bool
     var allowsEditing: Bool = true
+    var caretAtEnd: Bool = false
     var onFocus: () -> Void
     var onCommit: (String) -> Void
-    var onSubmit: (() -> Void)?
+    var onSubmit: ((String) -> Void)?
     var onMultilinePaste: ((String) -> Void)?
     var onDelete: (() -> Void)?
     var onResign: () -> Void
+    var onTab: ((String) -> Void)? = nil
+    var onBacktab: ((String) -> Void)? = nil
+    var onMoveToPrevious: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -1538,6 +1934,8 @@ private struct OutlineTextField: NSViewRepresentable {
         field.handlePaste = { [weak coordinator = context.coordinator] text in
             coordinator?.handlePaste(text) ?? false
         }
+        field.placeholderText = placeholder
+        field.caretAtEnd = caretAtEnd
         field.lineBreakMode = .byWordWrapping
         field.maximumNumberOfLines = 0
         field.cell?.isScrollable = false
@@ -1566,9 +1964,13 @@ private struct OutlineTextField: NSViewRepresentable {
         (field as? FocusOnWindowField)?.handlePaste = { [weak coordinator = context.coordinator] text in
             coordinator?.handlePaste(text) ?? false
         }
+        (field as? FocusOnWindowField)?.caretAtEnd = caretAtEnd
         context.coordinator.apply(self, to: field)
         if focused {
             context.coordinator.focusOnce()
+            if caretAtEnd {
+                context.coordinator.placeCaretAtEnd()
+            }
         } else {
             context.coordinator.appliedFocus = false
         }
@@ -1608,18 +2010,30 @@ private struct OutlineTextField: NSViewRepresentable {
             }
         }
 
+        func placeCaretAtEnd() {
+            guard let field else { return }
+            let editor = (field.currentEditor() as? NSTextView) ?? (field.window?.firstResponder as? NSTextView)
+            guard let editor else { return }
+            let length = (editor.string as NSString).length
+            editor.setSelectedRange(NSRange(location: length, length: 0))
+        }
+
         func handlePaste(_ text: String) -> Bool {
             guard let paste = parent.onMultilinePaste, shouldPasteAsTasks(text) else { return false }
             paste(text)
             return true
         }
 
+        func lineColor(for parent: OutlineTextField) -> NSColor {
+            if parent.note { return Paper.noteInk }
+            if parent.dimmed { return Paper.fadedInk }
+            return Paper.ink
+        }
+
         func restoreRuledText() {
             guard let field, field.currentEditor() == nil else { return }
             let font = NotebookFont.font(emphasized: parent.emphasized)
-            let color: NSColor = parent.allowsEditing
-                ? (parent.dimmed ? Paper.fadedInk : Paper.ink)
-                : Paper.noteInk
+            let color = lineColor(for: parent)
             let paragraph = Paper.paragraph(hanging: parent.hanging)
             let next = ruledString(field.stringValue, font: font, color: color, strikethrough: parent.strikethrough, paragraph: paragraph)
             guard field.attributedStringValue != next else { return }
@@ -1645,20 +2059,26 @@ private struct OutlineTextField: NSViewRepresentable {
 
         func apply(_ parent: OutlineTextField, to field: NSTextField) {
             let font = NotebookFont.font(emphasized: parent.emphasized)
-            let color: NSColor = parent.allowsEditing
-                ? (parent.dimmed ? Paper.fadedInk : Paper.ink)
-                : Paper.noteInk
+            let color = lineColor(for: parent)
             let paragraph = Paper.paragraph(hanging: parent.hanging)
             (field as? FocusOnWindowField)?.ruledParagraph = paragraph
             field.font = font
             field.textColor = color
             field.isEditable = parent.allowsEditing
             field.isSelectable = parent.allowsEditing
+            (field as? FocusOnWindowField)?.placeholderText = parent.placeholder
+            field.placeholderString = nil
             if field.bounds.width > 1 {
                 field.preferredMaxLayoutWidth = field.bounds.width
             }
             guard field.currentEditor() == nil else {
                 (field as? FocusOnWindowField)?.alignEditor()
+                if let editor = field.currentEditor() as? NSTextView {
+                    editor.textColor = color
+                    var typing = editor.typingAttributes
+                    typing[.foregroundColor] = color
+                    editor.typingAttributes = typing
+                }
                 field.invalidateIntrinsicContentSize()
                 return
             }
@@ -1704,8 +2124,15 @@ private struct OutlineTextField: NSViewRepresentable {
             return MainActor.assumeIsolated {
                 if commandSelector == #selector(NSText.insertNewline(_:)) {
                     self.parent.onCommit(textView.string)
-                    self.parent.onSubmit?()
+                    self.parent.onSubmit?(textView.string)
                     return true
+                }
+                if commandSelector == #selector(NSText.deleteBackward(_:)) {
+                    let range = textView.selectedRange
+                    if range.location == 0, range.length == 0, let move = self.parent.onMoveToPrevious {
+                        move()
+                        return true
+                    }
                 }
                 if commandSelector == #selector(NSText.deleteBackward(_:))
                     || commandSelector == #selector(NSText.deleteForward(_:))
@@ -1720,6 +2147,14 @@ private struct OutlineTextField: NSViewRepresentable {
                 if commandSelector == #selector(NSText.paste(_:)) {
                     let pasted = NSPasteboard.general.string(forType: .string) ?? ""
                     return self.handlePaste(pasted)
+                }
+                if commandSelector == #selector(NSText.insertTab(_:)), let tab = self.parent.onTab {
+                    tab(textView.string)
+                    return true
+                }
+                if commandSelector == #selector(NSText.insertBacktab(_:)), let backtab = self.parent.onBacktab {
+                    backtab(textView.string)
+                    return true
                 }
                 return false
             }
@@ -1744,6 +2179,25 @@ private final class OutlinePasteEditor: NSTextView {
         let text = NSPasteboard.general.string(forType: .string) ?? ""
         if handlePaste?(text) == true { return }
         super.paste(sender)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty else { return }
+        var view: NSView? = self
+        var placeholder = ""
+        while let current = view {
+            if let field = current as? FocusOnWindowField {
+                placeholder = field.placeholderText
+                break
+            }
+            view = current.superview
+        }
+        guard !placeholder.isEmpty else { return }
+        let font = self.font ?? NotebookFont.font(emphasized: false)
+        let paragraph = defaultParagraphStyle ?? Paper.paragraph
+        let drawn = ruledString(placeholder, font: font, color: Paper.placeholder, strikethrough: false, paragraph: paragraph)
+        drawn.draw(with: bounds, options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
@@ -1797,6 +2251,14 @@ private final class RuledTextFieldCell: NSTextFieldCell {
         let strikethrough = existing.length > 0
             && existing.attribute(.strikethroughStyle, at: 0, effectiveRange: nil) != nil
         let paragraph = (controlView as? FocusOnWindowField)?.ruledParagraph ?? Paper.paragraph
+        if stringValue.isEmpty,
+           let field = controlView as? FocusOnWindowField,
+           field.currentEditor() == nil,
+           !field.placeholderText.isEmpty {
+            let drawn = ruledString(field.placeholderText, font: font, color: Paper.placeholder, strikethrough: false, paragraph: paragraph)
+            drawn.draw(with: titleRect(forBounds: cellFrame), options: [.usesLineFragmentOrigin, .usesFontLeading])
+            return
+        }
         let text = ruledString(stringValue, font: font, color: color, strikethrough: strikethrough, paragraph: paragraph)
         text.draw(with: titleRect(forBounds: cellFrame), options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
@@ -1807,6 +2269,8 @@ private final class FocusOnWindowField: NSTextField {
     var onBecameFirstResponder: (() -> Void)?
     var onEditingEnded: (() -> Void)?
     var handlePaste: ((String) -> Bool)?
+    var placeholderText: String = ""
+    var caretAtEnd = false
     var ruledParagraph: NSParagraphStyle = Paper.paragraph
     private var savedPadding: CGFloat?
     private var savedInset: NSSize?
@@ -1874,11 +2338,17 @@ private final class FocusOnWindowField: NSTextField {
         alignEditor()
         let field = self
         let select = onBecameFirstResponder
+        let placeAtEnd = caretAtEnd
         DispatchQueue.main.async {
             select?()
             field.alignEditor()
             guard let editor = field.currentEditor() as? NSTextView else { return }
             let length = (editor.string as NSString).length
+            if placeAtEnd {
+                editor.setSelectedRange(NSRange(location: length, length: 0))
+                field.caretAtEnd = false
+                return
+            }
             guard length > 0, editor.selectedRange == NSRange(location: 0, length: length) else { return }
             editor.setSelectedRange(NSRange(location: length, length: 0))
         }
@@ -1895,17 +2365,22 @@ private final class FocusOnWindowField: NSTextField {
         editor.textContainerInset = .zero
         editor.defaultParagraphStyle = ruledParagraph
         if let storage = editor.textStorage, storage.length > 0 {
+            let range = NSRange(location: 0, length: storage.length)
             let style = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
             if style?.minimumLineHeight != Paper.line || style?.headIndent != ruledParagraph.headIndent {
-                let range = NSRange(location: 0, length: storage.length)
                 storage.addAttribute(.paragraphStyle, value: ruledParagraph, range: range)
                 editor.layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+            }
+            if let textColor {
+                storage.addAttribute(.foregroundColor, value: textColor, range: range)
             }
         }
         var typing = editor.typingAttributes
         typing[.paragraphStyle] = ruledParagraph
         if let font { typing[.font] = font }
+        if let textColor { typing[.foregroundColor] = textColor }
         editor.typingAttributes = typing
+        if let textColor { editor.textColor = textColor }
     }
 
     func restoreEditor() {

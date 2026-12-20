@@ -101,8 +101,12 @@ public func outstandingTasks(of project: Project) -> [Task] {
     directTasks(of: project).filter(isOutstanding)
 }
 
+public func isBlank(_ task: Task) -> Bool {
+    task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
 public func isOutstanding(_ task: Task) -> Bool {
-    !hasTag(task.tags, "done") && !hasTag(task.tags, "dismissed")
+    !isBlank(task) && !hasTag(task.tags, "done") && !hasTag(task.tags, "dismissed")
 }
 
 public func isActivePage(_ page: Project) -> Bool {
@@ -604,6 +608,31 @@ public func deleteBlock(id: UUID, in document: Document) -> Document {
     return copy
 }
 
+public struct NoteParent: Equatable {
+    public var id: UUID
+    public var depth: Int
+
+    public init(id: UUID, depth: Int) {
+        self.id = id
+        self.depth = depth
+    }
+}
+
+public func noteParent(forTask taskID: UUID, in document: Document) -> NoteParent? {
+    for notebook in notebooks(in: document) {
+        for page in pages(of: notebook) {
+            let tasks = directTasks(of: page)
+            if let index = tasks.firstIndex(where: { $0.id == taskID }) {
+                if index > 0 {
+                    return NoteParent(id: tasks[index - 1].id, depth: 3)
+                }
+                return NoteParent(id: page.id, depth: 2)
+            }
+        }
+    }
+    return nil
+}
+
 public func addNote(_ text: String, to taskID: UUID, in document: Document) -> Document {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return document }
@@ -614,11 +643,232 @@ public func addNote(_ text: String, to taskID: UUID, in document: Document) -> D
     return copy
 }
 
+public struct NoteConversion: Equatable {
+    public var document: Document
+    public var noteID: UUID?
+    public var parentID: UUID?
+
+    public init(document: Document, noteID: UUID? = nil, parentID: UUID? = nil) {
+        self.document = document
+        self.noteID = noteID
+        self.parentID = parentID
+    }
+}
+
+public struct TaskConversion: Equatable {
+    public var document: Document
+    public var taskID: UUID?
+
+    public init(document: Document, taskID: UUID? = nil) {
+        self.document = document
+        self.taskID = taskID
+    }
+}
+
+public func convertTaskToNote(_ taskID: UUID, in document: Document) -> NoteConversion {
+    var converted: NoteConversion?
+    func walk(_ blocks: [Block], parentID: UUID?) -> [Block] {
+        var result: [Block] = []
+        var previousTaskID: UUID?
+        for block in blocks {
+            switch block {
+            case .task(var task) where task.id == taskID:
+                let parent = previousTaskID ?? parentID
+                let note = Note(id: task.id, text: task.text, tags: task.tags.filter { $0.name != "added" && $0.name != "done" && $0.name != "dismissed" })
+                if let previousTaskID,
+                   let index = result.lastIndex(where: { block in
+                       if case .task(let candidate) = block { return candidate.id == previousTaskID }
+                       return false
+                   }),
+                   case .task(var previous) = result[index] {
+                    previous.children.append(.note(note))
+                    previous.children.append(contentsOf: task.children)
+                    result[index] = .task(previous)
+                } else {
+                    result.append(.note(note))
+                    result.append(contentsOf: task.children)
+                }
+                converted = NoteConversion(document: document, noteID: note.id, parentID: parent)
+            case .task(var task):
+                task.children = walk(task.children, parentID: task.id)
+                result.append(.task(task))
+                previousTaskID = task.id
+            case .project(var project):
+                project.children = walk(project.children, parentID: project.id)
+                result.append(.project(project))
+            default:
+                result.append(block)
+            }
+        }
+        return result
+    }
+    var copy = document
+    copy.blocks = walk(copy.blocks, parentID: nil)
+    guard var converted else { return NoteConversion(document: document) }
+    converted.document = copy
+    return converted
+}
+
+public func convertNoteToTask(_ noteID: UUID, today: String, in document: Document) -> TaskConversion {
+    func task(from note: Note) -> Task {
+        var tags = note.tags
+        if !hasTag(tags, "added") {
+            tags.append(Tag(name: "added", value: today))
+        }
+        return Task(id: note.id, text: note.text, tags: tags)
+    }
+
+    func walk(_ blocks: [Block]) -> (blocks: [Block], promoted: Task?) {
+        var result: [Block] = []
+        var promoted: Task?
+        for block in blocks {
+            switch block {
+            case .note(let note) where note.id == noteID:
+                let created = task(from: note)
+                promoted = created
+                result.append(.task(created))
+            case .task(var task):
+                let nested = walk(task.children)
+                task.children = nested.blocks.filter { child in
+                    if case .task(let childTask) = child, childTask.id == noteID { return false }
+                    return true
+                }
+                result.append(.task(task))
+                if let nestedTask = nested.promoted {
+                    result.append(.task(nestedTask))
+                    promoted = nestedTask
+                }
+            case .project(var project):
+                let nested = walk(project.children)
+                project.children = nested.blocks
+                result.append(.project(project))
+                if nested.promoted != nil {
+                    promoted = nested.promoted
+                }
+            default:
+                result.append(block)
+            }
+        }
+        return (result, promoted)
+    }
+
+    var copy = document
+    let walked = walk(copy.blocks)
+    copy.blocks = walked.blocks
+    return TaskConversion(document: copy, taskID: walked.promoted?.id)
+}
+
+public func appendNote(_ note: Note, to parentID: UUID, in document: Document) -> Document {
+    func walk(_ blocks: [Block]) -> [Block] {
+        blocks.map { block in
+            switch block {
+            case .task(var task):
+                if task.id == parentID {
+                    task.children.append(.note(note))
+                    return .task(task)
+                }
+                task.children = walk(task.children)
+                return .task(task)
+            case .project(var project):
+                if project.id == parentID {
+                    project.children.append(.note(note))
+                    return .project(project)
+                }
+                project.children = walk(project.children)
+                return .project(project)
+            default:
+                return block
+            }
+        }
+    }
+    var copy = document
+    copy.blocks = walk(copy.blocks)
+    return copy
+}
+
+public func replaceNoteText(_ text: String, noteID: UUID, in document: Document) -> Document {
+    func walk(_ blocks: [Block]) -> [Block] {
+        blocks.map { block in
+            switch block {
+            case .note(var note):
+                if note.id == noteID { note.text = text }
+                return .note(note)
+            case .task(var task):
+                task.children = walk(task.children)
+                return .task(task)
+            case .project(var project):
+                project.children = walk(project.children)
+                return .project(project)
+            default:
+                return block
+            }
+        }
+    }
+    var copy = document
+    copy.blocks = walk(copy.blocks)
+    return copy
+}
+
 public func replaceTaskText(_ text: String, taskID: UUID, in document: Document) -> Document {
+    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return removeTaskKeepingChildren(taskID, in: document)
+    }
     var copy = document
     copy.blocks = updateTask(id: taskID, in: copy.blocks) { task in
         task.text = text
     }
+    return copy
+}
+
+public func removeEmptyTasks(in document: Document) -> Document {
+    func walk(_ blocks: [Block]) -> [Block] {
+        var result: [Block] = []
+        for block in blocks {
+            switch block {
+            case .task(var task):
+                task.children = walk(task.children)
+                if isBlank(task) {
+                    result.append(contentsOf: task.children)
+                } else {
+                    result.append(.task(task))
+                }
+            case .project(var project):
+                project.children = walk(project.children)
+                result.append(.project(project))
+            case .note, .blank:
+                result.append(block)
+            }
+        }
+        return result
+    }
+    var copy = document
+    copy.blocks = walk(copy.blocks)
+    return copy
+}
+
+private func removeTaskKeepingChildren(_ taskID: UUID, in document: Document) -> Document {
+    func walk(_ blocks: [Block]) -> [Block] {
+        var result: [Block] = []
+        for block in blocks {
+            switch block {
+            case .task(var task):
+                if task.id == taskID {
+                    result.append(contentsOf: walk(task.children))
+                } else {
+                    task.children = walk(task.children)
+                    result.append(.task(task))
+                }
+            case .project(var project):
+                project.children = walk(project.children)
+                result.append(.project(project))
+            case .note, .blank:
+                result.append(block)
+            }
+        }
+        return result
+    }
+    var copy = document
+    copy.blocks = walk(copy.blocks)
     return copy
 }
 

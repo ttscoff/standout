@@ -50,16 +50,8 @@ struct ReviewView: View {
     }
 
     private var reviewBackground: some View {
-        LinearGradient(
-            colors: [
-                Color(red: 0.93, green: 0.95, blue: 0.99),
-                Color(red: 0.84, green: 0.89, blue: 0.96),
-                Color(red: 0.93, green: 0.91, blue: 0.97)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-        .ignoresSafeArea()
+        WoodBackground()
+            .ignoresSafeArea()
     }
 
     @ViewBuilder
@@ -109,23 +101,30 @@ struct ReviewView: View {
             }
             .scrollContentBackground(.hidden)
             .scrollClipDisabled()
-            Button("Nothing stands out") {
+            Button {
                 document.performReview(.nothingStandsOut)
+            } label: {
+                Text("Nothing stands out")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(ReviewGlass.ink.opacity(0.72))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 28)
+                    .background {
+                        Capsule(style: .continuous)
+                            .fill(.regularMaterial)
+                            .overlay {
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(0.55))
+                            }
+                            .overlay {
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
+                            }
+                    }
+                    .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(.plain)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(ReviewGlass.ink.opacity(0.72))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 28)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
-                    }
-            }
             .padding(.horizontal, 28)
             .padding(.bottom, 16)
         }
@@ -139,6 +138,7 @@ struct ReviewView: View {
         let lifted = openable && hoveredTask == task.id
         let card = taskBody(task, done: done, dismissed: dismissed, prominent: false)
             .modifier(GlassPanel(tint: done ? ReviewGlass.quiet : ReviewGlass.tint, lifted: lifted))
+            .opacity(done ? 0.68 : 1)
             .scaleEffect(lifted ? 1.03 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: lifted)
             .matchedGeometryEffect(id: task.id, in: cards)
@@ -258,10 +258,14 @@ struct ReviewView: View {
         .padding(.vertical, 14)
         .background {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
+                .fill(.regularMaterial)
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.7), lineWidth: 1)
+                        .fill(Color.white.opacity(0.55))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
                 }
         }
         .onSubmit(submit)
@@ -361,14 +365,18 @@ private struct GlassPanel: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(.regularMaterial)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color.white.opacity(0.52))
+                    }
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .fill(tint)
                     }
                     .overlay {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.75), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
                     }
             }
             .shadow(color: .black.opacity(lifted ? 0.16 : 0.08), radius: lifted ? 18 : 10, y: lifted ? 10 : 5)
@@ -391,10 +399,14 @@ private struct ReviewActionButton: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(prominent
                             ? AnyShapeStyle(Color(red: 0.27, green: 0.45, blue: 0.86))
-                            : AnyShapeStyle(.ultraThinMaterial))
+                            : AnyShapeStyle(.regularMaterial))
                         .overlay {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.white.opacity(prominent ? 0 : 0.75), lineWidth: 1)
+                                .fill(Color.white.opacity(prominent ? 0 : 0.50))
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(Color.white.opacity(prominent ? 0 : 0.45), lineWidth: 1)
                         }
                 }
         }

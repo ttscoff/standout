@@ -108,12 +108,8 @@ func installStandOutMenus() {
     fileMenu.addItem(recentItem)
     let recentMenu = NSMenu(title: "Open Recent")
     recentItem.submenu = recentMenu
-    let clearRecent = recentMenu.addItem(
-        withTitle: "Clear Menu",
-        action: #selector(NSDocumentController.clearRecentDocuments(_:)),
-        keyEquivalent: ""
-    )
-    clearRecent.target = NSDocumentController.shared
+    recentMenu.delegate = RecentDocumentsMenu.shared
+    RecentDocumentsMenu.shared.menuNeedsUpdate(recentMenu)
 
     fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     fileMenu.addItem(.separator())
@@ -147,6 +143,49 @@ func installStandOutMenus() {
     editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
     NSApp.mainMenu = main
+}
+
+@MainActor
+final class RecentDocumentsMenu: NSObject, NSMenuDelegate {
+    static let shared = RecentDocumentsMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let urls = NSDocumentController.shared.recentDocumentURLs
+        for url in urls {
+            let item = NSMenuItem(
+                title: FileManager.default.displayName(atPath: url.path),
+                action: #selector(openRecent(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = url
+            item.toolTip = url.path
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            item.image = icon
+            menu.addItem(item)
+        }
+        if !urls.isEmpty {
+            menu.addItem(.separator())
+        }
+        let clearRecent = menu.addItem(
+            withTitle: "Clear Menu",
+            action: #selector(NSDocumentController.clearRecentDocuments(_:)),
+            keyEquivalent: ""
+        )
+        clearRecent.target = NSDocumentController.shared
+        clearRecent.isEnabled = !urls.isEmpty
+    }
+
+    @objc func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+            if let error {
+                NSApp.presentError(error)
+            }
+        }
+    }
 }
 
 @MainActor

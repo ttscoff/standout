@@ -438,6 +438,20 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(serialize(harness.document).contains("Called Tuesday"))
 }
 
+@Test func reviewDropsEmptyTasksBeforeTheList() throws {
+    var document = try opened(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha",
+        "\t\t-",
+        "\t\t- Beta"
+    ]))
+    document = removeEmptyTasks(in: document)
+    let state = startReview(document: document, notebookName: nil, stored: nil)
+    #expect(state.lines == ["Alpha", "Beta"])
+    #expect(directTasks(of: pages(of: notebooks(in: document)[0])[0]).map(\.text) == ["Alpha", "Beta"])
+}
+
 @Test func aBlankNoteFieldAddsNothing() throws {
     var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
     act(&harness, .open(harness.state.taskIDs[0]))
