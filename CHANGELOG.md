@@ -1,3 +1,37 @@
+### 1.0.4
+
+2026-12-20 06:07
+
+#### CHANGED
+
+- The notebook uses **Gochi Hand**, a wood background, and punched holes that show the window.
+- Switching **pages** no longer curls the page.
+- The **Add to the list** field is gone. Type on the page instead.
+- **Return** on a full page starts the next page.
+- **Scrolling** moves the paper, rules, holes, and text together. The wood and tabs stay fixed.
+- **Dismissed** tasks show an orange dot and are no longer dimmed.
+
+#### NEW
+
+- **Notebook tabs** switch lists, and you can rename a tab or add a notebook from the plus tab.
+- Click a **blank line** on the page to add a task.
+- **Edit** lets you check tasks and Delete, Check off, Uncheck, Copy, or Paste them together.
+- **Undo** and Redo restore notebook edits and review actions.
+- **Open in** opens the current file in TaskPaper or another editor.
+
+#### IMPROVED
+
+- **Paste** turns a plain list into tasks.
+- A **paste** past 30 tasks continues on the next page.
+
+#### FIXED
+
+- **TaskPaper paste** drops the leading dash and keeps an indented note under its task.
+- Pasting into a **blank line** uses that line for the first pasted item.
+- **Quit** asks Save, Revert, or Cancel when the file changed on disk.
+- **Nothing stands out** ends Review when the open page is the only active page.
+- A note typed on **Done for now** is kept with the new task.
+
 ## 1.0.2
 
 #### CHANGED
