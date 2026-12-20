@@ -115,6 +115,51 @@ Bumps the version, updates `CHANGELOG.md` with `changelog -u`, builds a Develope
 
 Before the first run: create the bucket and CloudFront distribution (Set up the updates CDN) and run Set up Sparkle keys. Notarization uses the same App Store Connect API key as Marked. Replace `NONE` in `cloudfront_id` at the top of this file with the distribution id so each publish clears the cached feed.
 
+DropDMG cannot be called from inside Cursor, so Deploy stops before the version bump when it is running in Cursor. Run Deploy from Terminal.
+
+### Check for Cursor
+
+Stops Deploy before the version bump if this command is running inside Cursor. Run Deploy from Terminal instead.
+
+```run
+#!/usr/bin/env bash
+set -euo pipefail
+
+in_cursor=false
+
+if [[ "${CURSOR_AGENT:-}" == "1" || -n "${CURSOR_CLI:-}" ]]; then
+  in_cursor=true
+fi
+if [[ "${__CFBundleIdentifier:-}" == "com.todesktop.230313mzl4w4u92" ]]; then
+  in_cursor=true
+fi
+if [[ "${VSCODE_IPC_HOOK:-}" == *"/Cursor/"* || "${VSCODE_GIT_ASKPASS_NODE:-}" == *"/Cursor.app/"* ]]; then
+  in_cursor=true
+fi
+
+pid=$$
+while [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 1 )); do
+  command_name=$(ps -p "$pid" -o comm= 2>/dev/null || true)
+  if [[ "$command_name" == *"/Cursor.app/"* || "$command_name" == *"Cursor Helper"* ]]; then
+    in_cursor=true
+    break
+  fi
+  parent=$(ps -p "$pid" -o ppid= 2>/dev/null | tr -d '[:space:]')
+  if [[ -z "$parent" || "$parent" == "$pid" ]]; then
+    break
+  fi
+  pid="$parent"
+done
+
+if [[ "$in_cursor" == true ]]; then
+  echo "error: Deploy cannot run inside Cursor because DropDMG cannot be called from Cursor." >&2
+  echo "Run howzit -r deploy from Terminal. The version was not changed." >&2
+  exit 1
+fi
+
+echo "→ not running in Cursor"
+```
+
 @include(Bump version[${increment}])
 
 ### Update changelog
@@ -158,7 +203,7 @@ Versioned zips are cached for a year. `standout.xml` is cached for 60 seconds. R
 
 ### Build disk image
 
-Builds `build/StandOut.dmg` from the stapled app with the DropDMG configuration named StandOut. The file name stays `StandOut.dmg`. DropDMG signs the image with Developer ID. The script then notarizes and staples the DMG. DropDMG talks to its own app, so run Deploy from Terminal if this step fails in Cursor.
+Builds `build/StandOut.dmg` from the stapled app with the DropDMG configuration named StandOut. The file name stays `StandOut.dmg`. DropDMG signs the image with Developer ID. The script then notarizes and staples the DMG. DropDMG talks to its own app, so run Deploy from Terminal. Deploy stops before the version bump when it is running in Cursor.
 
 @run(./scripts/make-dmg.sh)
 
