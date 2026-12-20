@@ -251,6 +251,14 @@ public func markDone(taskID: UUID, today: String, in document: Document) -> Docu
     return copy
 }
 
+public func clearDone(taskID: UUID, in document: Document) -> Document {
+    var copy = document
+    copy.blocks = updateTask(id: taskID, in: copy.blocks) { task in
+        task.tags.removeAll { $0.name == "done" }
+    }
+    return copy
+}
+
 public func reenter(_ text: String, notebook name: String, today: String, in document: Document) -> Document {
     capture(text, notebook: name, today: today, in: document)
 }
@@ -271,9 +279,38 @@ func closingFullOpenPages(_ document: Document) -> Document {
     return copy
 }
 
+public func appendEmptyTask(on pageID: UUID, today: String, in document: Document) -> (document: Document, taskID: UUID?) {
+    guard let location = pageLocation(pageID, in: document) else { return (document, nil) }
+    let tasks = directTasks(of: location.page)
+    if let last = tasks.last, last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        return (document, last.id)
+    }
+    let newID = UUID()
+    let task = Task(id: newID, text: "", tags: [Tag(name: "added", value: today)])
+    if tasks.count >= openPageLimit {
+        return (placeOnOpenPage(task, notebook: location.notebook, in: document), newID)
+    }
+    let updated = mapNotebook(named: location.notebook.name, id: location.notebook.id, in: document) { notebook in
+        var notebook = notebook
+        for index in notebook.children.indices {
+            guard case .project(var page) = notebook.children[index], page.id == pageID else { continue }
+            page.children.append(.task(task))
+            notebook.children[index] = .project(page)
+            break
+        }
+        return notebook
+    }
+    return (closingFullOpenPages(updated), newID)
+}
+
 public func insertSibling(after taskID: UUID, today: String, in document: Document) -> (document: Document, taskID: UUID?) {
     let newID = UUID()
     let sibling = Task(id: newID, text: "", tags: [Tag(name: "added", value: today)])
+    if let location = directPage(of: taskID, in: document),
+       directTasks(of: location.page).count >= openPageLimit {
+        let updated = placeOnOpenPage(sibling, notebook: location.notebook, in: document)
+        return (updated, newID)
+    }
     var inserted = false
     func walk(_ blocks: [Block]) -> [Block] {
         var result: [Block] = []
@@ -301,17 +338,104 @@ public func insertSibling(after taskID: UUID, today: String, in document: Docume
     return (copy, inserted ? newID : nil)
 }
 
+private func pageLocation(_ pageID: UUID, in document: Document) -> (notebook: Project, page: Project)? {
+    for notebook in notebooks(in: document) {
+        if let page = pages(of: notebook).first(where: { $0.id == pageID }) {
+            return (notebook, page)
+        }
+    }
+    return nil
+}
+
+private func directPage(of taskID: UUID, in document: Document) -> (notebook: Project, page: Project)? {
+    for notebook in notebooks(in: document) {
+        for page in pages(of: notebook) where directTasks(of: page).contains(where: { $0.id == taskID }) {
+            return (notebook, page)
+        }
+    }
+    return nil
+}
+
+private func placeOnOpenPage(_ task: Task, notebook: Project, in document: Document) -> Document {
+    mapNotebook(named: notebook.name, id: notebook.id, in: document) { notebook in
+        var notebook = ensureOpenPage(notebook)
+        guard let index = openPageChildIndex(in: notebook),
+              case .project(var page) = notebook.children[index] else { return notebook }
+        if directTasks(of: page).count >= openPageLimit {
+            page.tags.removeAll { $0.name == "open" }
+            notebook.children[index] = .project(page)
+            let fresh = Project(
+                name: nextPageName(pages(of: notebook)),
+                tags: [Tag(name: "open")],
+                children: [.task(task)]
+            )
+            notebook.children.append(.project(fresh))
+        } else {
+            page.children.append(.task(task))
+            if directTasks(of: page).count >= openPageLimit {
+                page.tags.removeAll { $0.name == "open" }
+            }
+            notebook.children[index] = .project(page)
+        }
+        return notebook
+    }
+}
+
+public func paste(_ text: String, onto pageID: UUID, in document: Document) -> Document {
+    let pasted = pastedBlocks(text)
+    guard !pasted.isEmpty, let location = pageLocation(pageID, in: document) else { return document }
+    return mapNotebook(named: location.notebook.name, id: location.notebook.id, in: document) { notebook in
+        var notebook = notebook
+        for index in notebook.children.indices {
+            guard case .project(var page) = notebook.children[index], page.id == pageID else { continue }
+            page.children.append(contentsOf: pasted)
+            notebook.children[index] = .project(page)
+            break
+        }
+        return flowPageOverflow(notebook, startingAt: pageID)
+    }
+}
+
+public func copiedText(taskIDs: Set<UUID>, in document: Document) -> String {
+    var rows: [String] = []
+    func walk(_ blocks: [Block]) {
+        for block in blocks {
+            switch block {
+            case .task(let task):
+                if taskIDs.contains(task.id) {
+                    rows.append("- " + taskLine(task))
+                    rows.append(contentsOf: serializeBlocks(task.children, indent: 1))
+                } else {
+                    walk(task.children)
+                }
+            case .project(let project):
+                walk(project.children)
+            default:
+                break
+            }
+        }
+    }
+    walk(document.blocks)
+    if rows.isEmpty { return "" }
+    return rows.joined(separator: "\n") + "\n"
+}
+
 public func paste(_ text: String, after taskID: UUID, in document: Document) -> Document {
     let pasted = pastedBlocks(text)
     guard !pasted.isEmpty else { return document }
+    let targetPage = directPage(of: taskID, in: document)
     func walk(_ blocks: [Block]) -> [Block] {
         var result: [Block] = []
         for block in blocks {
             switch block {
             case .task(var task):
                 task.children = walk(task.children)
-                result.append(.task(task))
-                if task.id == taskID { result.append(contentsOf: pasted) }
+                if task.id == taskID, task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    result.append(contentsOf: pasted)
+                } else {
+                    result.append(.task(task))
+                    if task.id == taskID { result.append(contentsOf: pasted) }
+                }
             case .project(var project):
                 project.children = walk(project.children)
                 result.append(.project(project))
@@ -323,18 +447,140 @@ public func paste(_ text: String, after taskID: UUID, in document: Document) -> 
     }
     var copy = document
     copy.blocks = walk(copy.blocks)
+    if let targetPage {
+        copy = mapNotebook(named: targetPage.notebook.name, id: targetPage.notebook.id, in: copy) { notebook in
+            flowPageOverflow(notebook, startingAt: targetPage.page.id)
+        }
+    }
     return copy
 }
 
+/// Moves direct tasks past the page limit onto the following pages.
+/// Overflow continues onto the next page, and a new page is added when there is none.
+func flowPageOverflow(_ notebook: Project, startingAt pageID: UUID) -> Project {
+    var notebook = notebook
+    guard var index = notebook.children.firstIndex(where: { block in
+        if case .project(let page) = block { return page.id == pageID }
+        return false
+    }) else { return notebook }
+
+    var moved = false
+    while index < notebook.children.count {
+        guard case .project(var page) = notebook.children[index] else {
+            index += 1
+            continue
+        }
+        guard let split = overflowSplitIndex(page.children) else { break }
+        let overflow = Array(page.children[split...])
+        page.children = Array(page.children[..<split])
+        page.tags.removeAll { $0.name == "open" }
+        notebook.children[index] = .project(page)
+        moved = true
+
+        let nextIndex = notebook.children[(index + 1)...].firstIndex { block in
+            if case .project = block { return true }
+            return false
+        }
+        if let nextIndex, case .project(var next) = notebook.children[nextIndex] {
+            next.children.insert(contentsOf: overflow, at: 0)
+            notebook.children[nextIndex] = .project(next)
+            index = nextIndex
+        } else {
+            let fresh = Project(
+                name: nextPageName(pages(of: notebook)),
+                tags: [Tag(name: "open")],
+                children: overflow
+            )
+            notebook.children.insert(.project(fresh), at: index + 1)
+            index += 1
+        }
+    }
+
+    guard moved else { return notebook }
+    for childIndex in notebook.children.indices {
+        guard case .project(var page) = notebook.children[childIndex] else { continue }
+        if directTasks(of: page).count >= openPageLimit {
+            page.tags.removeAll { $0.name == "open" }
+            notebook.children[childIndex] = .project(page)
+        }
+    }
+    let openIndexes = notebook.children.indices.filter { childIndex in
+        if case .project(let page) = notebook.children[childIndex] { return hasTag(page.tags, "open") }
+        return false
+    }
+    if openIndexes.count > 1 {
+        for childIndex in openIndexes.dropLast() {
+            if case .project(var page) = notebook.children[childIndex] {
+                page.tags.removeAll { $0.name == "open" }
+                notebook.children[childIndex] = .project(page)
+            }
+        }
+    } else if openIndexes.isEmpty,
+              let lastIndex = notebook.children.lastIndex(where: { if case .project = $0 { return true }; return false }),
+              case .project(var last) = notebook.children[lastIndex],
+              directTasks(of: last).count < openPageLimit {
+        last.tags.append(Tag(name: "open"))
+        notebook.children[lastIndex] = .project(last)
+    }
+    return notebook
+}
+
+private func overflowSplitIndex(_ children: [Block]) -> Int? {
+    var tasks = 0
+    var split: Int?
+    for (index, child) in children.enumerated() {
+        guard case .task = child else { continue }
+        tasks += 1
+        if tasks == openPageLimit {
+            split = index + 1
+        } else if tasks > openPageLimit, let start = split {
+            var end = start
+            while end < index {
+                switch children[end] {
+                case .note, .blank:
+                    end += 1
+                default:
+                    return end
+                }
+            }
+            return end
+        }
+    }
+    return nil
+}
+
 func pastedBlocks(_ text: String) -> [Block] {
-    text.replacingOccurrences(of: "\r\n", with: "\n")
+    let normalized = text
+        .replacingOccurrences(of: "\r\n", with: "\n")
+        .replacingOccurrences(of: "\r", with: "\n")
+    let lines = normalized
         .split(separator: "\n", omittingEmptySubsequences: false)
         .map(String.init)
-        .map { line in
-            let content = String(line.drop(while: { $0 == " " || $0 == "\t" }))
-            if content.isEmpty { return Block.blank(UUID()) }
-            return block(from: content)
+    if lines.allSatisfy(isPlainListLine) {
+        return lines.compactMap { line in
+            let content = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !content.isEmpty else { return nil }
+            let (body, tags) = splitTags(from: content)
+            return .task(Task(text: body, tags: tags))
         }
+    }
+    if let document = parseTaskPaper(normalized).document {
+        return document.blocks
+    }
+    return lines.map { line in
+        let content = String(line.drop(while: { $0 == " " || $0 == "\t" }))
+        if content.isEmpty { return Block.blank(UUID()) }
+        return block(from: content)
+    }
+}
+
+private func isPlainListLine(_ line: String) -> Bool {
+    if line.hasPrefix("\t") || line.hasPrefix(" ") { return false }
+    let content = line.trimmingCharacters(in: .whitespaces)
+    if content.isEmpty { return true }
+    if content == "-" || content.hasPrefix("- ") { return false }
+    if content.hasSuffix(":") { return false }
+    return true
 }
 
 public func deleteBlock(id: UUID, in document: Document) -> Document {

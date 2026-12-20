@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import Sparkle
 
 @main
@@ -9,6 +10,7 @@ enum StandOutMain {
             let delegate = AppDelegate()
             app.delegate = delegate
             app.setActivationPolicy(.regular)
+            NotebookFont.register()
             installStandOutMenus()
             app.run()
         }

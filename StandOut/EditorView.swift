@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import StandOutCore
 
@@ -6,9 +7,12 @@ struct EditorView: View {
     let document: StandOutDocument
     @ObservedObject private var state: EditorState
     @State private var focusedID: UUID?
-    @State private var turns: [UUID: Int] = [:]
-    @State private var turnForward: [UUID: Bool] = [:]
+    @State private var renamingNotebookID: UUID?
+    @State private var rememberedEditors: [ExternalEditor] = ExternalEditorStore.resolved()
+    @State private var editing = false
+    @State private var checked: Set<UUID> = []
     @FocusState private var noteID: UUID?
+    @State private var paperScroll: CGFloat = 0
 
     init(document: StandOutDocument) {
         self.document = document
@@ -51,38 +55,90 @@ struct EditorView: View {
 
     private var outline: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: 28) {
-                    if let model = state.file.document {
-                        let items = outlineItems(in: model, search: state.search)
-                        ForEach(notebookGroups(items)) { group in
-                            notebookCard(group, model: model)
-                        }
+            if let model = state.file.document {
+                let notebooks = notebookGroups(outlineItems(in: model, search: ""))
+                let visible = visibleNotebook(in: notebooks)
+                let matched = Set(notebookGroups(outlineItems(in: model, search: state.search)).map(\.id))
+                ZStack(alignment: .topLeading) {
+                    if let visible {
+                        notebookCard(pageGroup(for: visible, in: model), model: model)
+                            .padding(.horizontal, 28)
+                            .padding(.top, 40)
+                            .padding(.bottom, 16)
                     }
+                    NotebookTabBar(
+                        notebooks: notebooks.map(\.notebook),
+                        selectedID: visible?.id,
+                        dimmedIDs: searching ? Set(notebooks.map(\.id).filter { !matched.contains($0) }) : [],
+                        editingID: $renamingNotebookID,
+                        onSelect: showNotebook,
+                        onRename: { item, title in commit(title, item: item) },
+                        onCreate: newNotebook
+                    )
+                    .padding(.horizontal, 28)
+                    .zIndex(1)
                 }
-                .padding(28)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollContentBackground(.hidden)
-            Rectangle()
-                .fill(Color.black.opacity(0.06))
-                .frame(height: 1)
-            TextField(text: $state.capture, prompt: Text("Add to the list…")) {
-                Text("Add to the list…")
-            }
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .onSubmit(submitCapture)
-            .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white)
+        .background(WoodBackground())
+        .onAppear(perform: showFirstNotebookIfNeeded)
         .searchable(text: $state.search, prompt: "Search")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("New Page", action: newPage)
-                Button("New Notebook", action: newNotebook)
+    }
+
+    private var openInMenu: some View {
+        let taskPaper = TaskPaperApp.url()
+        let others = rememberedEditors.filter { editor in
+            if let bundleID = editor.bundleID, TaskPaperApp.bundleIDs.contains(bundleID) { return false }
+            if let taskPaper, editor.url.standardizedFileURL == taskPaper.standardizedFileURL { return false }
+            return true
+        }
+        return Menu {
+            if let taskPaper {
+                Button("Open in TaskPaper") {
+                    document.openInEditor(at: taskPaper)
+                }
             }
+            ForEach(others) { editor in
+                Button("Open in \(editor.name)") {
+                    document.openInEditor(at: editor.url)
+                }
+            }
+            if taskPaper != nil || !others.isEmpty {
+                Divider()
+            }
+            Button("Open in…") {
+                chooseEditor()
+            }
+        } label: {
+            Image(systemName: "arrow.up.forward.app")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color(nsColor: Paper.ink))
+                .frame(width: 28, height: 22)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Open in")
+        .help("Open in another app")
+        .onAppear { rememberedEditors = ExternalEditorStore.resolved() }
+    }
+
+    private func chooseEditor() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.allowedContentTypes = [.application]
+        panel.prompt = "Choose"
+        panel.message = "Choose an editor to open this file."
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            ExternalEditorStore.remember(url: url)
+            rememberedEditors = ExternalEditorStore.resolved()
+            document.openInEditor(at: url)
         }
     }
 
@@ -111,14 +167,14 @@ struct EditorView: View {
         case .task:
             guard let existing = StandOutCore.task(id: item.id, in: model) else { return }
             guard existing.text != title else { return }
-            document.editDocument { doc in
+            document.editDocument(actionName: "Edit") { doc in
                 doc = replaceTaskText(title, taskID: item.id, in: doc)
             }
         case .notebook, .page, .project:
             guard let current = projectName(id: item.id, in: model) else { return }
             guard current != title else { return }
             let previousName = item.notebookName
-            document.editDocument { doc in
+            document.editDocument(actionName: "Rename") { doc in
                 doc = replaceProjectName(title, id: item.id, in: doc)
             }
             if item.role == .notebook,
@@ -134,23 +190,99 @@ struct EditorView: View {
         }
     }
 
-    private func submitTask(_ id: UUID) {
+    private func beginBlankLine(on pageID: UUID?, notebook: OutlineItem) {
+        guard !searching, let model = state.file.document else { return }
+        let notebookModel = notebooks(in: model).first { $0.id == notebook.id }
+        let resolved = pageID ?? notebookModel.flatMap { pages(of: $0).first { hasTag($0.tags, "open") }?.id }
+        guard let resolved, let page = notebookModel.flatMap({ pages(of: $0).first { $0.id == resolved } }) else { return }
+        if let last = directTasks(of: page).last, last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            state.caretID = last.id
+            focusedID = last.id
+            noteID = nil
+            return
+        }
         var newID: UUID?
-        document.editDocument { doc in
-            let inserted = insertSibling(after: id, today: todayStamp(), in: doc)
+        document.editDocument(actionName: "New Task") { doc in
+            let inserted = appendEmptyTask(on: resolved, today: todayStamp(), in: doc)
             doc = inserted.document
             newID = inserted.taskID
         }
         guard let newID else { return }
+        showPage(containing: newID)
         state.caretID = newID
         focusedID = newID
         noteID = nil
     }
 
+    private func submitTask(_ id: UUID) {
+        var newID: UUID?
+        document.editDocument(actionName: "New Task") { doc in
+            let inserted = insertSibling(after: id, today: todayStamp(), in: doc)
+            doc = inserted.document
+            newID = inserted.taskID
+        }
+        guard let newID else { return }
+        showPage(containing: newID)
+        state.caretID = newID
+        focusedID = newID
+        noteID = nil
+    }
+
+    private func showPage(containing taskID: UUID) {
+        guard let model = state.file.document else { return }
+        for notebook in notebooks(in: model) {
+            for page in pages(of: notebook) where directTasks(of: page).contains(where: { $0.id == taskID }) {
+                let tabs = pageTabs(for: notebook.id, in: model)
+                let current = displayPage(notebookID: notebook.id, tabs: tabs, sheets: [])
+                guard current != page.id else { return }
+                commitTurn(
+                    notebookID: notebook.id,
+                    notebookName: notebook.name,
+                    from: current,
+                    to: page.id
+                )
+                return
+            }
+        }
+    }
+
     private func pasteAfter(_ id: UUID, text: String) {
-        document.editDocument { doc in
+        revealPaste {
+            doc in
             doc = paste(text, after: id, in: doc)
         }
+    }
+
+    private func revealPaste(_ apply: (inout StandOutCore.Document) -> Void) {
+        var reveal: UUID?
+        document.editDocument(actionName: "Paste") { doc in
+            let before = Set(taskIDs(in: doc))
+            apply(&doc)
+            reveal = taskIDs(in: doc).last { !before.contains($0) }
+        }
+        if let reveal {
+            showPage(containing: reveal)
+            state.caretID = reveal
+        }
+    }
+
+    private func taskIDs(in document: StandOutCore.Document) -> [UUID] {
+        var ids: [UUID] = []
+        func walk(_ blocks: [Block]) {
+            for block in blocks {
+                switch block {
+                case .task(let task):
+                    ids.append(task.id)
+                    walk(task.children)
+                case .project(let project):
+                    walk(project.children)
+                default:
+                    break
+                }
+            }
+        }
+        walk(document.blocks)
+        return ids
     }
 
     private func resignFocus(_ id: UUID) {
@@ -158,47 +290,169 @@ struct EditorView: View {
     }
 
     private func delete(_ id: UUID) {
-        document.editDocument { doc in
+        document.editDocument(actionName: "Delete") { doc in
             doc = deleteBlock(id: id, in: doc)
         }
         if state.caretID == id { state.caretID = nil }
         if focusedID == id { focusedID = nil }
         if noteID == id { noteID = nil }
+        checked.remove(id)
+    }
+
+    private func toggleChecked(_ id: UUID) {
+        if checked.contains(id) {
+            checked.remove(id)
+        } else {
+            checked.insert(id)
+        }
+    }
+
+    private func editBar(pageID: UUID?) -> some View {
+        HStack(spacing: 8) {
+            Button("Delete", action: deleteChecked)
+                .disabled(checked.isEmpty)
+            Button("Check off", action: checkOffChecked)
+                .disabled(checked.isEmpty)
+            Button("Uncheck", action: uncheckChecked)
+                .disabled(checked.isEmpty)
+            Button("Copy", action: copyChecked)
+                .disabled(checked.isEmpty)
+            Button("Paste") { pasteChecked(onto: pageID) }
+                .keyboardShortcut("v", modifiers: .command)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: Capsule())
+    }
+
+    private func deleteChecked() {
+        let ids = checked
+        document.editDocument(actionName: "Delete") { doc in
+            for id in ids {
+                doc = deleteBlock(id: id, in: doc)
+            }
+        }
+        checked = []
+        if let caret = state.caretID, ids.contains(caret) { state.caretID = nil }
+    }
+
+    private func checkOffChecked() {
+        let ids = checked
+        let today = todayStamp()
+        document.editDocument(actionName: "Check Off") { doc in
+            for id in ids {
+                doc = markDone(taskID: id, today: today, in: doc)
+            }
+        }
+    }
+
+    private func uncheckChecked() {
+        let ids = checked
+        document.editDocument(actionName: "Uncheck") { doc in
+            for id in ids {
+                doc = clearDone(taskID: id, in: doc)
+            }
+        }
+    }
+
+    private func copyChecked() {
+        guard let model = state.file.document else { return }
+        let text = copiedText(taskIDs: checked, in: model)
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    private func pasteChecked(onto pageID: UUID?) {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if checked.count == 1, let id = checked.first {
+            pasteAfter(id, text: text)
+        } else if let pageID {
+            revealPaste { doc in
+                doc = paste(text, onto: pageID, in: doc)
+            }
+        }
     }
 
     private func reenter(_ item: OutlineItem) {
-        state.capture = item.title
-    }
-
-    private func submitCapture() {
         guard let model = state.file.document else { return }
-        guard let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: model) else { return }
+        guard let target = addressedNotebook(
+            caretName: item.notebookName ?? state.caretNotebook,
+            caretID: item.notebookID ?? state.caretNotebookID,
+            in: model
+        ) else { return }
         let before = target.id.flatMap { storedOrOpenPage(notebookID: $0, tabs: pageTabs(for: $0, in: model)) }
-        let typed = state.capture
-        let updated = capture(typed, notebook: target.name, notebookID: target.id, today: todayStamp(), in: model)
-        if updated != model {
-            document.editDocument { doc in
-                doc = updated
-            }
-            showOpenPage(notebookID: target.id, name: target.name, from: before)
-        }
-        state.capture = ""
-    }
-
-    private func newPage() {
-        guard let model = state.file.document else { return }
-        guard let target = addressedNotebook(caretName: state.caretNotebook, caretID: state.caretNotebookID, in: model) else { return }
-        let before = target.id.flatMap { storedOrOpenPage(notebookID: $0, tabs: pageTabs(for: $0, in: model)) }
-        document.editDocument { doc in
-            doc = startNewPage(notebook: target.name, notebookID: target.id, in: doc)
+        document.editDocument(actionName: "Re-enter") { doc in
+            doc = StandOutCore.reenter(item.title, notebook: target.name, today: todayStamp(), in: doc)
         }
         showOpenPage(notebookID: target.id, name: target.name, from: before)
+        guard let updated = state.file.document,
+              let notebook = notebooks(in: updated).first(where: { $0.id == target.id || $0.name == target.name }),
+              let page = pages(of: notebook).first(where: { hasTag($0.tags, "open") }),
+              let last = directTasks(of: page).last else { return }
+        state.caretNotebook = notebook.name
+        state.caretNotebookID = notebook.id
+        state.caretID = last.id
+        focusedID = last.id
+        noteID = nil
+    }
+
+    private func newPage(_ item: OutlineItem) {
+        guard let model = state.file.document else { return }
+        let name = item.notebookName ?? item.title
+        let before = storedOrOpenPage(notebookID: item.id, tabs: pageTabs(for: item.id, in: model))
+        select(item)
+        document.editDocument(actionName: "New Page") { doc in
+            doc = startNewPage(notebook: name, notebookID: item.id, in: doc)
+        }
+        showOpenPage(notebookID: item.id, name: name, from: before)
     }
 
     private func newNotebook() {
-        document.editDocument { doc in
+        document.editDocument(actionName: "New Notebook") { doc in
             doc = addNotebook(name: "Notebook", in: doc)
         }
+        guard let model = state.file.document, let last = notebooks(in: model).last else { return }
+        state.caretNotebook = last.name
+        state.caretNotebookID = last.id
+        state.caretID = last.id
+        focusedID = nil
+        noteID = nil
+        renamingNotebookID = last.id
+    }
+
+    private func showNotebook(_ item: OutlineItem) {
+        state.caretID = item.id
+        state.caretNotebook = item.notebookName ?? item.title
+        state.caretNotebookID = item.notebookID ?? item.id
+        focusedID = nil
+        noteID = nil
+    }
+
+    private func pageGroup(for visible: NotebookGroup, in model: StandOutCore.Document) -> NotebookGroup {
+        guard searching else { return visible }
+        let filtered = notebookGroups(outlineItems(in: model, search: state.search))
+        return filtered.first { $0.id == visible.id } ?? NotebookGroup(notebook: visible.notebook, rows: [])
+    }
+
+    private func visibleNotebook(in groups: [NotebookGroup]) -> NotebookGroup? {
+        if let id = state.caretNotebookID, let match = groups.first(where: { $0.id == id }) {
+            return match
+        }
+        return groups.first
+    }
+
+    private func showFirstNotebookIfNeeded() {
+        guard let model = state.file.document else { return }
+        let known = notebooks(in: model)
+        if let id = state.caretNotebookID, known.contains(where: { $0.id == id }) { return }
+        guard let first = known.first else { return }
+        state.caretNotebook = first.name
+        state.caretNotebookID = first.id
+        state.caretID = first.id
     }
 
     private func reviewNotebook(_ item: OutlineItem) {
@@ -212,9 +466,17 @@ struct EditorView: View {
             selected: state.caretID == item.id
                 || (item.role == .notebook && item.id == state.caretNotebookID),
             contentDepth: contentDepth,
-            focused: focusedID == item.id,
+            focused: !editing && focusedID == item.id,
+            editing: editing && item.role == .task,
+            checked: checked.contains(item.id),
             noteFocus: $noteID,
-            onSelect: { select(item) },
+            onSelect: {
+                if editing, item.role == .task {
+                    toggleChecked(item.id)
+                } else {
+                    select(item)
+                }
+            },
             onCommit: { commit($0, item: item) },
             onSubmit: { submitTask(item.id) },
             onPaste: { pasteAfter(item.id, text: $0) },
@@ -232,17 +494,70 @@ struct EditorView: View {
         return NotebookPaper(selected: group.notebook.id == state.caretNotebookID) {
             VStack(spacing: 0) {
                 notebookHeader(group.notebook, tabs: tabs, sheets: sheets, current: current)
-                VStack(spacing: 0) {
-                    ForEach(rows) { item in
-                        outlineRow(item, contentDepth: 2)
+                    .background(Paper.yellow)
+                GeometryReader { geo in
+                    ScrollView {
+                        scrollingPaper(rows: rows, current: current, notebook: group.notebook, minHeight: geo.size.height)
+                            .background {
+                                GeometryReader { proxy in
+                                    Color.clear.preference(
+                                        key: PaperScrollKey.self,
+                                        value: -proxy.frame(in: .named("paperScroll")).minY
+                                    )
+                                }
+                            }
+                    }
+                    .coordinateSpace(name: "paperScroll")
+                    .scrollContentBackground(.hidden)
+                    .onPreferenceChange(PaperScrollKey.self) { paperScroll = $0 }
+                    .mask {
+                        PunchedPage(originY: Paper.header - paperScroll)
+                            .fill(style: FillStyle(eoFill: true))
+                    }
+                    .overlay(alignment: .topLeading) {
+                        PunchRims(originY: Paper.header - paperScroll)
                     }
                 }
-                .frame(minHeight: Paper.line * 8, alignment: .top)
+                .overlay(alignment: .bottom) {
+                    if editing {
+                        editBar(pageID: current)
+                            .padding(.bottom, 10)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    openInMenu
+                        .padding(.trailing, 14)
+                        .padding(.bottom, editing ? 48 : 10)
+                }
             }
-            .background(PageCurl(turn: turns[group.notebook.id] ?? 0, forward: turnForward[group.notebook.id] ?? true))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(PageSwipe { delta in
                 self.turn(group.notebook, tabs: tabs, sheets: sheets, by: delta)
             })
+        }
+    }
+
+    private func scrollingPaper(rows: [OutlineItem], current: UUID?, notebook: OutlineItem, minHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { item in
+                outlineRow(item, contentDepth: 2)
+            }
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: Paper.line, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !editing else { return }
+                    beginBlankLine(on: current, notebook: notebook)
+                }
+                .accessibilityLabel("New line")
+                .accessibilityAddTraits(.isButton)
+        }
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .top)
+        .background {
+            ZStack {
+                Paper.yellow
+                RuledLines(startY: Paper.line - 0.5)
+            }
         }
     }
 
@@ -257,22 +572,9 @@ struct EditorView: View {
     }
 
     private func notebookHeader(_ item: OutlineItem, tabs: [PageTab], sheets: [PaperPage], current: UUID?) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            OutlineTextField(
-                text: item.title,
-                emphasized: true,
-                strikethrough: false,
-                dimmed: false,
-                focused: focusedID == item.id,
-                onFocus: { select(item) },
-                onCommit: { commit($0, item: item) },
-                onSubmit: nil,
-                onMultilinePaste: nil,
-                onDelete: nil,
-                onResign: { resignFocus(item.id) }
-            )
-            .frame(minWidth: 72)
-            if !tabs.isEmpty {
+        HStack(alignment: .center, spacing: 8) {
+            Spacer(minLength: 0)
+            if tabs.count > 1 {
                 HStack(spacing: 2) {
                     ForEach(tabs) { tab in
                         PageNumberButton(
@@ -280,13 +582,25 @@ struct EditorView: View {
                             current: tab.id == current,
                             dimmed: searching && !sheets.contains { $0.id == tab.id }
                         ) {
-                            go(to: tab.id, notebook: item, tabs: tabs, from: current)
+                            go(to: tab.id, notebook: item, from: current)
                         }
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
             }
+            Button {
+                newPage(item)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: Paper.ink))
+                    .frame(minWidth: 22, minHeight: Paper.line)
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(1)
+            .accessibilityLabel("New page in \(item.title)")
+            .help("New Page")
             Button("Review") {
                 reviewNotebook(item)
             }
@@ -296,16 +610,23 @@ struct EditorView: View {
             .fixedSize()
             .layoutPriority(1)
             .accessibilityLabel("Review \(item.title)")
+            Button(editing ? "Done" : "Edit") {
+                editing.toggle()
+                checked = []
+                focusedID = nil
+                noteID = nil
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .frame(height: Paper.line)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityLabel(editing ? "Finish editing \(item.title)" : "Edit \(item.title)")
         }
-        .padding(.leading, 40)
+        .padding(.leading, 56)
         .padding(.trailing, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background((state.caretID == item.id || item.id == state.caretNotebookID) ? Paper.rule.opacity(0.18) : Color.clear)
-        .background {
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { select(item) }
-        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, minHeight: Paper.line * 2, alignment: .topTrailing)
     }
 
     private func storedOrOpenPage(notebookID: UUID, tabs: [PageTab]) -> UUID? {
@@ -322,16 +643,13 @@ struct EditorView: View {
         return sheets.first?.id ?? chosen
     }
 
-    private func go(to pageID: UUID, notebook: OutlineItem, tabs: [PageTab], from currentID: UUID?) {
+    private func go(to pageID: UUID, notebook: OutlineItem, from currentID: UUID?) {
         guard pageID != currentID else { return }
-        let oldIndex = tabs.firstIndex(where: { $0.id == currentID }) ?? 0
-        let newIndex = tabs.firstIndex(where: { $0.id == pageID }) ?? oldIndex
         commitTurn(
             notebookID: notebook.id,
             notebookName: notebook.notebookName,
             from: currentID,
-            to: pageID,
-            forward: newIndex >= oldIndex
+            to: pageID
         )
     }
 
@@ -345,8 +663,7 @@ struct EditorView: View {
             notebookID: notebook.id,
             notebookName: notebook.notebookName,
             from: current,
-            to: tabs[next].id,
-            forward: delta > 0
+            to: tabs[next].id
         )
     }
 
@@ -364,19 +681,13 @@ struct EditorView: View {
             notebookID: notebook.id,
             notebookName: notebook.name,
             from: origin,
-            to: open.id,
-            forward: true
+            to: open.id
         )
     }
 
-    private func commitTurn(notebookID: UUID, notebookName: String?, from currentID: UUID?, to pageID: UUID, forward: Bool) {
+    private func commitTurn(notebookID: UUID, notebookName: String?, from currentID: UUID?, to pageID: UUID) {
         guard pageID != currentID else { return }
-        var nextTurns = turns
-        nextTurns[notebookID] = (nextTurns[notebookID] ?? 0) + 1
-        turns = nextTurns
-        var directions = turnForward
-        directions[notebookID] = forward
-        turnForward = directions
+        checked = []
         var shown = state.shownPage
         shown[notebookID] = pageID
         state.shownPage = shown
@@ -534,20 +845,290 @@ private func projectName(id: UUID, in model: StandOutCore.Document) -> String? {
     return walk(model.blocks)
 }
 
+enum NotebookFont {
+    static let name = "Gochi Hand"
+    static let body: CGFloat = 20
+    static let title: CGFloat = 22
+
+    static func register() {
+        guard let url = Bundle.main.url(forResource: "GochiHand-Regular", withExtension: "otf") else { return }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+
+    static func font(emphasized: Bool) -> NSFont {
+        let size = emphasized ? title : body
+        return NSFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: emphasized ? .semibold : .regular)
+    }
+}
+
+private struct PaperScrollKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
 private enum Paper {
     static let line: CGFloat = 28
+    static let header: CGFloat = line * 2
     static let yellow = Color(red: 1.0, green: 0.953, blue: 0.64)
     static let rule = Color(red: 0.36, green: 0.60, blue: 0.86)
     static let ink = NSColor(srgbRed: 0.15, green: 0.17, blue: 0.22, alpha: 1)
     static let fadedInk = NSColor(srgbRed: 0.15, green: 0.17, blue: 0.22, alpha: 0.42)
     static let noteInk = NSColor(srgbRed: 0.28, green: 0.32, blue: 0.40, alpha: 1)
+    static let dismissedMark = Color(red: 0.93, green: 0.45, blue: 0.08)
 
-    static var paragraph: NSParagraphStyle {
+    static var paragraph: NSParagraphStyle { paragraph(hanging: false) }
+
+    static func paragraph(hanging: Bool) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = line
         style.maximumLineHeight = line
         style.lineBreakMode = .byWordWrapping
+        if hanging {
+            style.headIndent = 24
+        }
         return style
+    }
+}
+
+private struct NotebookTabBar: View {
+    var notebooks: [OutlineItem]
+    var selectedID: UUID?
+    var dimmedIDs: Set<UUID>
+    @Binding var editingID: UUID?
+    var onSelect: (OutlineItem) -> Void
+    var onRename: (OutlineItem, String) -> Void
+    var onCreate: () -> Void
+
+    private let plastics: [Color] = [
+        Color(red: 1.00, green: 0.62, blue: 0.58),
+        Color(red: 1.00, green: 0.80, blue: 0.42),
+        Color(red: 0.58, green: 0.84, blue: 0.62),
+        Color(red: 0.52, green: 0.76, blue: 0.98),
+        Color(red: 0.80, green: 0.68, blue: 0.96)
+    ]
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    newTab
+                    ForEach(Array(notebooks.enumerated()), id: \.element.id) { index, item in
+                        tab(item, index: index)
+                            .id(item.id)
+                    }
+                }
+                .padding(.leading, 22)
+                .padding(.trailing, 16)
+                .padding(.top, 4)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 16)
+                    Rectangle().fill(.black)
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 16)
+                }
+            }
+            .onAppear { reveal(proxy) }
+            .onChange(of: selectedID) { _, _ in reveal(proxy) }
+        }
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard let selectedID else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            proxy.scrollTo(selectedID, anchor: .center)
+        }
+    }
+
+    private var newTab: some View {
+        Button(action: onCreate) {
+            Image(systemName: "plus")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color(nsColor: Paper.ink))
+                .frame(width: 22, height: 22)
+                .padding(.horizontal, 10)
+                .padding(.top, 7)
+                .padding(.bottom, 5)
+                .background {
+                    tabChrome(color: Color(red: 0.93, green: 0.90, blue: 0.84), prominent: true)
+                }
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .accessibilityLabel("New notebook")
+        .help("New Notebook")
+    }
+
+    private func tab(_ item: OutlineItem, index: Int) -> some View {
+        let selected = item.id == selectedID
+        let color = plastics[index % plastics.count]
+        return Group {
+            if editingID == item.id {
+                TabNameField(text: item.title, onFocus: { onSelect(item) }, onCommit: { onRename(item, $0) }, onResign: {
+                    if editingID == item.id { editingID = nil }
+                })
+            } else {
+                Text(item.title)
+                    .font(.custom(NotebookFont.name, size: 17))
+                    .foregroundStyle(Color(nsColor: Paper.ink))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 22)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        onSelect(item)
+                        editingID = item.id
+                    }
+                    .onTapGesture {
+                        if item.id == selectedID {
+                            editingID = item.id
+                        } else {
+                            onSelect(item)
+                        }
+                    }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 7)
+        .padding(.bottom, selected ? 10 : 5)
+        .frame(minWidth: 72, maxWidth: 180)
+        .background {
+            tabChrome(color: color, prominent: selected)
+                .onTapGesture { onSelect(item) }
+        }
+        .shadow(color: .black.opacity(selected ? 0.16 : 0.08), radius: selected ? 3 : 1, y: 1)
+        .focusEffectDisabled()
+        .opacity(dimmedIDs.contains(item.id) ? 0.38 : 1)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help("Rename \(item.title)")
+        .zIndex(selected ? 1 : 0)
+    }
+
+    private func tabChrome(color: Color, prominent: Bool) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 9)
+        return shape
+            .fill(color.opacity(prominent ? 1 : 0.78))
+            .overlay(alignment: .top) {
+                shape.fill(
+                    LinearGradient(
+                        colors: [.white.opacity(0.7), .white.opacity(0.05)],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+            }
+            .overlay {
+                shape.strokeBorder(.white.opacity(0.7), lineWidth: 1)
+            }
+    }
+}
+
+private struct TabNameField: NSViewRepresentable {
+    var text: String
+    var onFocus: () -> Void
+    var onCommit: (String) -> Void
+    var onResign: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: text)
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = NSFont(name: NotebookFont.name, size: 17) ?? .systemFont(ofSize: 17)
+        field.textColor = Paper.ink
+        field.alignment = .center
+        field.lineBreakMode = .byTruncatingTail
+        field.maximumNumberOfLines = 1
+        field.cell?.usesSingleLineMode = true
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.delegate = context.coordinator
+        field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        context.coordinator.field = field
+        DispatchQueue.main.async {
+            guard let window = field.window else { return }
+            window.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: (field.stringValue as NSString).length)
+        }
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.field = field
+        field.font = NSFont(name: NotebookFont.name, size: 17) ?? .systemFont(ofSize: 17)
+        field.textColor = Paper.ink
+        guard field.currentEditor() == nil, field.stringValue != text else { return }
+        field.stringValue = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+        let font = nsView.font ?? NSFont(name: NotebookFont.name, size: 17) ?? .systemFont(ofSize: 17)
+        let sample = nsView.stringValue.isEmpty ? text : nsView.stringValue
+        let width = (sample as NSString).size(withAttributes: [.font: font]).width
+        let proposed = proposal.width ?? width
+        return CGSize(width: min(max(width + 8, 40), proposed), height: 22)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: TabNameField
+        weak var field: NSTextField?
+
+        init(_ parent: TabNameField) {
+            self.parent = parent
+        }
+
+        nonisolated func controlTextDidBeginEditing(_ obj: Notification) {
+            MainActor.assumeIsolated {
+                self.parent.onFocus()
+            }
+        }
+
+        nonisolated func controlTextDidEndEditing(_ obj: Notification) {
+            nonisolated(unsafe) let obj = obj
+            MainActor.assumeIsolated {
+                guard let field = obj.object as? NSTextField else { return }
+                let trimmed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.isEmpty {
+                    field.stringValue = self.parent.text
+                } else {
+                    self.parent.onCommit(trimmed)
+                }
+                self.parent.onResign()
+            }
+        }
+
+        nonisolated func control(
+            _ control: NSControl,
+            textView: NSTextView,
+            doCommandBy commandSelector: Selector
+        ) -> Bool {
+            MainActor.assumeIsolated {
+                guard let field = self.field else { return false }
+                if commandSelector == #selector(NSText.insertNewline(_:)) {
+                    field.window?.makeFirstResponder(nil)
+                    return true
+                }
+                if commandSelector == #selector(NSText.cancelOperation(_:)) {
+                    field.stringValue = self.parent.text
+                    field.window?.makeFirstResponder(nil)
+                    return true
+                }
+                return false
+            }
+        }
     }
 }
 
@@ -669,25 +1250,31 @@ private func paperPages(_ rows: [OutlineItem]) -> [PaperPage] {
     return pages
 }
 
-private func ruledHeight(for text: String, width: CGFloat, font: NSFont) -> CGFloat {
+private func ruledHeight(for text: String, width: CGFloat, font: NSFont, paragraph: NSParagraphStyle = Paper.paragraph) -> CGFloat {
     let sample = text.isEmpty ? " " : text
     let bounds = (sample as NSString).boundingRect(
         with: CGSize(width: max(width, 28), height: 10_000),
         options: [.usesLineFragmentOrigin, .usesFontLeading],
         attributes: [
             .font: font,
-            .paragraphStyle: Paper.paragraph
+            .paragraphStyle: paragraph
         ]
     )
     let lines = max(1, Int((bounds.height / Paper.line).rounded(.up)))
     return CGFloat(lines) * Paper.line
 }
 
-private func ruledString(_ text: String, font: NSFont, color: NSColor, strikethrough: Bool) -> NSAttributedString {
+private func ruledString(
+        _ text: String,
+        font: NSFont,
+        color: NSColor,
+        strikethrough: Bool,
+        paragraph: NSParagraphStyle = Paper.paragraph
+    ) -> NSAttributedString {
     var attributes: [NSAttributedString.Key: Any] = [
         .font: font,
         .foregroundColor: color,
-        .paragraphStyle: Paper.paragraph
+        .paragraphStyle: paragraph
     ]
     if strikethrough {
         attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
@@ -696,12 +1283,14 @@ private func ruledString(_ text: String, font: NSFont, color: NSColor, strikethr
 }
 
 private struct RuledLines: View {
+    var startY: CGFloat = Paper.line * 2 - 0.5
+
     var body: some View {
         Canvas { context, size in
-            var y = Paper.line - 0.5
+            var y = startY
             while y < size.height {
                 var path = Path()
-                path.move(to: CGPoint(x: 28, y: y))
+                path.move(to: CGPoint(x: 56, y: y))
                 path.addLine(to: CGPoint(x: size.width - 12, y: y))
                 context.stroke(path, with: .color(Paper.rule), lineWidth: 1)
                 y += Paper.line
@@ -711,19 +1300,66 @@ private struct RuledLines: View {
     }
 }
 
-private struct SpiralRings: View {
+private struct WoodBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> WoodView { WoodView() }
+    func updateNSView(_ view: WoodView, context: Context) {}
+}
+
+private final class WoodView: NSView {
+    override var isOpaque: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let named = NSImage(named: "wood"),
+              let image = named.copy() as? NSImage else { return }
+        // Draw the tile larger than its point size so the dark knot repeats less often.
+        image.size = NSSize(width: named.size.width * Self.scale, height: named.size.height * Self.scale)
+        NSGraphicsContext.current?.patternPhase = convert(NSPoint.zero, to: nil)
+        NSColor(patternImage: image).setFill()
+        dirtyRect.fill()
+    }
+
+    private static let scale: CGFloat = 2.5
+}
+
+private enum Punch {
+    static let radius: CGFloat = 8
+    static let x: CGFloat = 28
+
+    static func holes(in size: CGSize, originY: CGFloat = 0) -> [CGRect] {
+        let sheet: CGFloat = 11 * 72
+        return [1.25, 5.5, 9.75].compactMap { inches in
+            let y = inches / 11 * sheet - originY
+            let hole = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+            guard hole.minY < size.height, hole.maxY > 0 else { return nil }
+            return hole
+        }
+    }
+}
+
+private struct PunchedPage: Shape {
+    var originY: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addRect(rect)
+        for hole in Punch.holes(in: rect.size, originY: originY) {
+            path.addEllipse(in: hole)
+        }
+        return path
+    }
+}
+
+private struct PunchRims: View {
+    var originY: CGFloat = 0
+
     var body: some View {
         Canvas { context, size in
-            let step: CGFloat = 24
-            var y = step + 4
-            while y < size.height - 10 {
-                let ring = CGRect(x: 1, y: y - 7, width: 24, height: 14)
-                let loop = Path(ellipseIn: ring)
-                context.stroke(loop, with: .color(Color(white: 0.78)), lineWidth: 3.5)
-                context.stroke(loop, with: .color(Color(white: 0.42)), lineWidth: 1.4)
-                let hole = CGRect(x: 16, y: y - 3.5, width: 7, height: 7)
-                context.fill(Path(ellipseIn: hole), with: .color(Color(red: 0.55, green: 0.46, blue: 0.18).opacity(0.55)))
-                y += step
+            for hole in Punch.holes(in: size, originY: originY) {
+                context.stroke(
+                    Path(ellipseIn: hole),
+                    with: .color(.black.opacity(0.16)),
+                    lineWidth: 1
+                )
             }
         }
         .allowsHitTesting(false)
@@ -736,20 +1372,23 @@ private struct NotebookPaper<Content: View>: View {
 
     var body: some View {
         content()
-            .background {
-                ZStack {
-                    Paper.yellow
-                    RuledLines()
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(alignment: .leading) {
-                SpiralRings()
-                    .frame(width: 36)
-                    .offset(x: -14)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.black.opacity(selected ? 0.2 : 0.14))
+                    .blur(radius: selected ? 14 : 10)
+                    .offset(y: 8)
+                    .mask {
+                        Rectangle()
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .blendMode(.destinationOut)
+                            }
+                            .compositingGroup()
+                    }
+                    .allowsHitTesting(false)
             }
-            .shadow(color: .black.opacity(selected ? 0.18 : 0.12), radius: selected ? 16 : 10, y: 6)
-            .padding(.leading, 18)
     }
 }
 
@@ -758,6 +1397,8 @@ private struct OutlineRowView: View {
     let selected: Bool
     var contentDepth: Int = 1
     let focused: Bool
+    var editing: Bool = false
+    var checked: Bool = false
     var noteFocus: FocusState<UUID?>.Binding
     let onSelect: () -> Void
     let onCommit: (String) -> Void
@@ -769,18 +1410,30 @@ private struct OutlineRowView: View {
 
     var body: some View {
         let row = HStack(alignment: .top, spacing: 6) {
+            if editing {
+                Button(action: onSelect) {
+                    Image(systemName: checked ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color(nsColor: Paper.ink))
+                        .frame(width: 18, height: Paper.line)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(checked ? "Uncheck \(item.title)" : "Check \(item.title)")
+            }
             if item.editable {
                 OutlineTextField(
                     text: item.title,
                     emphasized: item.role == .notebook,
                     strikethrough: item.done,
-                    dimmed: item.dismissedTask,
+                    dimmed: false,
+                    hanging: item.role == .task || item.role == .note,
                     focused: focused,
+                    allowsEditing: !editing,
                     onFocus: onSelect,
                     onCommit: onCommit,
                     onSubmit: item.role == .task ? onSubmit : nil,
-                    onMultilinePaste: item.role == .task ? onPaste : nil,
-                    onDelete: item.role == .task ? onDelete : nil,
+                    onMultilinePaste: item.role == .task && !editing ? onPaste : nil,
+                    onDelete: item.role == .task && !editing ? onDelete : nil,
                     onResign: onResign
                 )
             } else {
@@ -789,6 +1442,7 @@ private struct OutlineRowView: View {
                     emphasized: false,
                     strikethrough: false,
                     dimmed: false,
+                    hanging: item.role == .task || item.role == .note,
                     focused: false,
                     allowsEditing: false,
                     onFocus: onSelect,
@@ -822,9 +1476,19 @@ private struct OutlineRowView: View {
                     .layoutPriority(1)
             }
         }
-        .padding(.leading, 40 + CGFloat(max(item.depth - contentDepth, 0)) * 16)
+        .padding(.leading, 56 + CGFloat(max(item.depth - contentDepth, 0)) * 16)
         .padding(.trailing, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .topLeading) {
+            if item.dismissedTask {
+                Circle()
+                    .fill(Paper.dismissedMark)
+                    .frame(width: 8, height: 8)
+                    .padding(.leading, 42 + CGFloat(max(item.depth - contentDepth, 0)) * 16)
+                    .frame(height: Paper.line, alignment: .center)
+                    .accessibilityLabel("Dismissed")
+            }
+        }
         .background(selected ? Paper.rule.opacity(0.18) : Color.clear)
         .background {
             Color.clear
@@ -850,6 +1514,7 @@ private struct OutlineTextField: NSViewRepresentable {
     var emphasized: Bool
     var strikethrough: Bool
     var dimmed: Bool
+    var hanging: Bool = false
     var focused: Bool
     var allowsEditing: Bool = true
     var onFocus: () -> Void
@@ -870,6 +1535,9 @@ private struct OutlineTextField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.delegate = context.coordinator
+        field.handlePaste = { [weak coordinator = context.coordinator] text in
+            coordinator?.handlePaste(text) ?? false
+        }
         field.lineBreakMode = .byWordWrapping
         field.maximumNumberOfLines = 0
         field.cell?.isScrollable = false
@@ -884,6 +1552,9 @@ private struct OutlineTextField: NSViewRepresentable {
         field.onBecameFirstResponder = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onFocus()
         }
+        field.onEditingEnded = { [weak coordinator = context.coordinator] in
+            coordinator?.restoreRuledText()
+        }
         context.coordinator.field = field
         context.coordinator.apply(self, to: field)
         return field
@@ -892,6 +1563,9 @@ private struct OutlineTextField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         context.coordinator.field = field
+        (field as? FocusOnWindowField)?.handlePaste = { [weak coordinator = context.coordinator] text in
+            coordinator?.handlePaste(text) ?? false
+        }
         context.coordinator.apply(self, to: field)
         if focused {
             context.coordinator.focusOnce()
@@ -901,10 +1575,15 @@ private struct OutlineTextField: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
-        let font = nsView.font ?? NSFont.systemFont(ofSize: 15, weight: emphasized ? .semibold : .regular)
+        let font = nsView.font ?? NotebookFont.font(emphasized: emphasized)
         let width = max(proposal.width ?? 240, 28)
         let sample = nsView.stringValue.isEmpty ? text : nsView.stringValue
-        let height = ruledHeight(for: sample.isEmpty ? " " : sample, width: width, font: font)
+        let height = ruledHeight(
+            for: sample.isEmpty ? " " : sample,
+            width: width,
+            font: font,
+            paragraph: Paper.paragraph(hanging: hanging)
+        )
         return CGSize(width: width, height: height)
     }
 
@@ -929,11 +1608,48 @@ private struct OutlineTextField: NSViewRepresentable {
             }
         }
 
-        func apply(_ parent: OutlineTextField, to field: NSTextField) {
-            let font = NSFont.systemFont(ofSize: 15, weight: parent.emphasized ? .semibold : .regular)
+        func handlePaste(_ text: String) -> Bool {
+            guard let paste = parent.onMultilinePaste, shouldPasteAsTasks(text) else { return false }
+            paste(text)
+            return true
+        }
+
+        func restoreRuledText() {
+            guard let field, field.currentEditor() == nil else { return }
+            let font = NotebookFont.font(emphasized: parent.emphasized)
             let color: NSColor = parent.allowsEditing
                 ? (parent.dimmed ? Paper.fadedInk : Paper.ink)
                 : Paper.noteInk
+            let paragraph = Paper.paragraph(hanging: parent.hanging)
+            let next = ruledString(field.stringValue, font: font, color: color, strikethrough: parent.strikethrough, paragraph: paragraph)
+            guard field.attributedStringValue != next else { return }
+            applying = true
+            field.attributedStringValue = next
+            applying = false
+            field.invalidateIntrinsicContentSize()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let field = self.field, field.currentEditor() == nil else { return }
+                let again = ruledString(
+                    field.stringValue,
+                    font: font,
+                    color: color,
+                    strikethrough: self.parent.strikethrough,
+                    paragraph: Paper.paragraph(hanging: self.parent.hanging)
+                )
+                guard field.attributedStringValue != again else { return }
+                self.applying = true
+                field.attributedStringValue = again
+                self.applying = false
+            }
+        }
+
+        func apply(_ parent: OutlineTextField, to field: NSTextField) {
+            let font = NotebookFont.font(emphasized: parent.emphasized)
+            let color: NSColor = parent.allowsEditing
+                ? (parent.dimmed ? Paper.fadedInk : Paper.ink)
+                : Paper.noteInk
+            let paragraph = Paper.paragraph(hanging: parent.hanging)
+            (field as? FocusOnWindowField)?.ruledParagraph = paragraph
             field.font = font
             field.textColor = color
             field.isEditable = parent.allowsEditing
@@ -942,10 +1658,11 @@ private struct OutlineTextField: NSViewRepresentable {
                 field.preferredMaxLayoutWidth = field.bounds.width
             }
             guard field.currentEditor() == nil else {
+                (field as? FocusOnWindowField)?.alignEditor()
                 field.invalidateIntrinsicContentSize()
                 return
             }
-            let next = ruledString(parent.text, font: font, color: color, strikethrough: parent.strikethrough)
+            let next = ruledString(parent.text, font: font, color: color, strikethrough: parent.strikethrough, paragraph: paragraph)
             guard field.attributedStringValue != next else { return }
             applying = true
             field.attributedStringValue = next
@@ -955,6 +1672,7 @@ private struct OutlineTextField: NSViewRepresentable {
 
         nonisolated func controlTextDidBeginEditing(_ obj: Notification) {
             MainActor.assumeIsolated {
+                (self.field as? FocusOnWindowField)?.alignEditor()
                 self.parent.onFocus()
             }
         }
@@ -970,6 +1688,7 @@ private struct OutlineTextField: NSViewRepresentable {
         nonisolated func controlTextDidEndEditing(_ obj: Notification) {
             nonisolated(unsafe) let obj = obj
             MainActor.assumeIsolated {
+                (self.field as? FocusOnWindowField)?.restoreEditor()
                 if let field = obj.object as? NSTextField {
                     self.parent.onCommit(field.stringValue)
                 }
@@ -1000,11 +1719,7 @@ private struct OutlineTextField: NSViewRepresentable {
                 }
                 if commandSelector == #selector(NSText.paste(_:)) {
                     let pasted = NSPasteboard.general.string(forType: .string) ?? ""
-                    guard pasted.contains(where: \.isNewline), let paste = self.parent.onMultilinePaste else {
-                        return false
-                    }
-                    paste(pasted)
-                    return true
+                    return self.handlePaste(pasted)
                 }
                 return false
             }
@@ -1016,113 +1731,194 @@ private struct OutlineTextField: NSViewRepresentable {
     func delete(_ sender: Any?)
 }
 
+private func shouldPasteAsTasks(_ text: String) -> Bool {
+    if text.contains(where: \.isNewline) { return true }
+    let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return content == "-" || content.hasPrefix("- ")
+}
+
+private final class OutlinePasteEditor: NSTextView {
+    var handlePaste: ((String) -> Bool)?
+
+    override func paste(_ sender: Any?) {
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        if handlePaste?(text) == true { return }
+        super.paste(sender)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        paste(sender)
+    }
+
+    @objc func undo(_ sender: Any?) {
+        if let document = window?.windowController?.document as? StandOutDocument {
+            document.undo(sender)
+        } else {
+            undoManager?.undo()
+        }
+    }
+
+    @objc func redo(_ sender: Any?) {
+        if let document = window?.windowController?.document as? StandOutDocument {
+            document.redo(sender)
+        } else {
+            undoManager?.redo()
+        }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(undo(_:)) || item.action == #selector(redo(_:)),
+           let document = window?.windowController?.document as? StandOutDocument,
+           let menuItem = item as? NSMenuItem {
+            return document.validateMenuItem(menuItem)
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+}
+
+private final class RuledTextFieldCell: NSTextFieldCell {
+    private let pasteEditor: OutlinePasteEditor = {
+        let editor = OutlinePasteEditor()
+        editor.isFieldEditor = true
+        return editor
+    }()
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        pasteEditor.handlePaste = { [weak controlView] text in
+            (controlView as? FocusOnWindowField)?.handlePaste?(text) ?? false
+        }
+        return pasteEditor
+    }
+
+    override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+        let font = self.font ?? NotebookFont.font(emphasized: false)
+        let color = textColor ?? Paper.ink
+        let existing = attributedStringValue
+        let strikethrough = existing.length > 0
+            && existing.attribute(.strikethroughStyle, at: 0, effectiveRange: nil) != nil
+        let paragraph = (controlView as? FocusOnWindowField)?.ruledParagraph ?? Paper.paragraph
+        let text = ruledString(stringValue, font: font, color: color, strikethrough: strikethrough, paragraph: paragraph)
+        text.draw(with: titleRect(forBounds: cellFrame), options: [.usesLineFragmentOrigin, .usesFontLeading])
+    }
+}
+
 private final class FocusOnWindowField: NSTextField {
     var focusIfNeeded: (() -> Void)?
     var onBecameFirstResponder: (() -> Void)?
+    var onEditingEnded: (() -> Void)?
+    var handlePaste: ((String) -> Bool)?
+    var ruledParagraph: NSParagraphStyle = Paper.paragraph
+    private var savedPadding: CGFloat?
+    private var savedInset: NSSize?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        installRuledCell()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        installRuledCell()
+    }
+
+    private func installRuledCell() {
+        let ruled = RuledTextFieldCell(textCell: stringValue)
+        ruled.isBordered = false
+        ruled.isBezeled = false
+        ruled.drawsBackground = false
+        ruled.font = font
+        ruled.lineBreakMode = .byWordWrapping
+        ruled.wraps = true
+        ruled.usesSingleLineMode = false
+        ruled.isScrollable = false
+        cell = ruled
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let font = font ?? NotebookFont.font(emphasized: false)
+        let width = bounds.width > 1 ? bounds.width : max(preferredMaxLayoutWidth, 28)
+        let sample = (currentEditor() as? NSTextView)?.string ?? stringValue
+        return NSSize(width: NSView.noIntrinsicMetric, height: ruledHeight(for: sample, width: width, font: font, paragraph: ruledParagraph))
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         focusIfNeeded?()
     }
 
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        onEditingEnded?()
+    }
+
+    @objc func undo(_ sender: Any?) {
+        (window?.windowController?.document as? StandOutDocument)?.undo(sender)
+    }
+
+    @objc func redo(_ sender: Any?) {
+        (window?.windowController?.document as? StandOutDocument)?.redo(sender)
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == Selector(("undo:")) || item.action == Selector(("redo:")),
+           let document = window?.windowController?.document as? StandOutDocument,
+           let menuItem = item as? NSMenuItem {
+            return document.validateMenuItem(menuItem)
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         guard became else { return false }
+        alignEditor()
         let field = self
         let select = onBecameFirstResponder
         DispatchQueue.main.async {
             select?()
+            field.alignEditor()
             guard let editor = field.currentEditor() as? NSTextView else { return }
-            editor.textContainer?.lineFragmentPadding = 0
-            editor.textContainerInset = .zero
-            editor.defaultParagraphStyle = Paper.paragraph
-            var typing = editor.typingAttributes
-            typing[.paragraphStyle] = Paper.paragraph
-            editor.typingAttributes = typing
             let length = (editor.string as NSString).length
             guard length > 0, editor.selectedRange == NSRange(location: 0, length: length) else { return }
             editor.setSelectedRange(NSRange(location: length, length: 0))
         }
         return true
     }
-}
 
-private struct PageCurl: NSViewRepresentable {
-    var turn: Int
-    var forward: Bool
-
-    func makeNSView(context: Context) -> CurlAnchor {
-        let view = CurlAnchor()
-        view.turn = turn
-        return view
-    }
-
-    func updateNSView(_ view: CurlAnchor, context: Context) {
-        view.note(turn: turn, forward: forward)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CurlAnchor, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
-    }
-}
-
-private final class CurlAnchor: NSView {
-    var turn: Int?
-    private var forward = true
-    private var pending = false
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func note(turn: Int, forward: Bool) {
-        let changed = self.turn != nil && self.turn != turn
-        self.turn = turn
-        self.forward = forward
-        guard changed else { return }
-        pending = true
-        needsLayout = true
-        layoutSubtreeIfNeeded()
-        if pending { curl() }
-    }
-
-    override func layout() {
-        super.layout()
-        guard pending else { return }
-        curl()
-    }
-
-    private func curl() {
-        guard bounds.width > 80, bounds.height > 40, let layer = paperLayer() else { return }
-        pending = false
-        let transition = CATransition()
-        transition.duration = 0.65
-        transition.type = CATransitionType(rawValue: forward ? "pageCurl" : "pageUnCurl")
-        transition.subtype = forward ? .fromRight : .fromLeft
-        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        layer.add(transition, forKey: "pageCurl")
-    }
-
-    private func paperLayer() -> CALayer? {
-        let size = bounds.size
-        var view: NSView? = superview
-        var hops = 0
-        var clipped: CALayer?
-        var matched: CALayer?
-        while let current = view, hops < 10 {
-            current.wantsLayer = true
-            if let layer = current.layer {
-                let wide = current.bounds.width > 120
-                let tall = current.bounds.height > 80
-                if wide, tall, layer.masksToBounds || layer.cornerRadius > 1 {
-                    clipped = clipped ?? layer
-                }
-                let sameWidth = abs(current.bounds.width - size.width) < 12
-                let sameHeight = abs(current.bounds.height - size.height) < 12
-                if sameWidth, sameHeight, matched == nil { matched = layer }
-            }
-            view = current.superview
-            hops += 1
+    func alignEditor() {
+        guard let editor = currentEditor() as? NSTextView else { return }
+        if savedPadding == nil {
+            savedPadding = editor.textContainer?.lineFragmentPadding
+            savedInset = editor.textContainerInset
         }
-        return clipped ?? matched ?? superview?.layer
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textContainerInset = .zero
+        editor.defaultParagraphStyle = ruledParagraph
+        if let storage = editor.textStorage, storage.length > 0 {
+            let style = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            if style?.minimumLineHeight != Paper.line || style?.headIndent != ruledParagraph.headIndent {
+                let range = NSRange(location: 0, length: storage.length)
+                storage.addAttribute(.paragraphStyle, value: ruledParagraph, range: range)
+                editor.layoutManager?.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+            }
+        }
+        var typing = editor.typingAttributes
+        typing[.paragraphStyle] = ruledParagraph
+        if let font { typing[.font] = font }
+        editor.typingAttributes = typing
+    }
+
+    func restoreEditor() {
+        guard let editor = currentEditor() as? NSTextView else { return }
+        if let savedPadding {
+            editor.textContainer?.lineFragmentPadding = savedPadding
+        }
+        if let savedInset {
+            editor.textContainerInset = savedInset
+        }
+        editor.defaultParagraphStyle = nil
+        savedPadding = nil
+        savedInset = nil
     }
 }
 

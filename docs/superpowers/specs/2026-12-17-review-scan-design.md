@@ -47,7 +47,7 @@ A visit is the time from arriving at a page until the session leaves it. A look 
 - If an earlier look on this visit finished something, the page stays active. The session moves on.
 - If the page has no outstanding tasks, the session moves on and nothing is dismissed.
 
-The next active page is the next one in file order. After the last, the session returns to the first page that is still active. That return is a new visit, so it starts a new look, and **Nothing stands out** can dismiss it. The `@open` page is never bulk-dismissed.
+The next active page is the next one in file order. After the last, the session returns to the first page that is still active. That return is a new visit, so it starts a new look, and **Nothing stands out** can dismiss it. The `@open` page is never bulk-dismissed. If the `@open` page is the only active page, **Nothing stands out** ends the review and returns to the notebook.
 
 ## Remembering your place
 

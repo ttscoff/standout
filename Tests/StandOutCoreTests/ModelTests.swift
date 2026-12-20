@@ -113,6 +113,63 @@ func opened(_ text: String) throws -> Document {
     #expect(directTasks(of: homePages[1]).map(\.text) == ["New wording"])
 }
 
+@Test func returnOnAFullPageMovesTheNewTaskToTheNextPage() throws {
+    var rows = ["Home:", "\tPage 1 @open:"]
+    for number in 1...30 {
+        rows.append("\t\t- Task \(number)")
+    }
+    var document = try opened(lines(rows))
+    let last = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).last)
+    let inserted = insertSibling(after: last.id, today: "2026-12-16", in: document)
+    document = inserted.document
+    let rolled = pages(of: try #require(notebooks(in: document).first))
+    #expect(rolled.map(\.name) == ["Page 1", "Page 2"])
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(!hasTag(rolled[0].tags, "open"))
+    #expect(hasTag(rolled[1].tags, "open"))
+    #expect(directTasks(of: rolled[1]).map(\.id) == [inserted.taskID].compactMap { $0 })
+    #expect(directTasks(of: rolled[1]).first?.tags == [Tag(name: "added", value: "2026-12-16")])
+}
+
+@Test func clickingABlankLineAppendsAnEmptyTask() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    let inserted = appendEmptyTask(on: page.id, today: "2026-12-18", in: document)
+    document = inserted.document
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha", ""])
+    #expect(tasks.last?.id == inserted.taskID)
+    #expect(tasks.last?.tags == [Tag(name: "added", value: "2026-12-18")])
+    let again = appendEmptyTask(on: page.id, today: "2026-12-18", in: document)
+    #expect(again.document == document)
+    #expect(again.taskID == inserted.taskID)
+}
+
+@Test func clickingABlankLineOnAnEmptyPageStartsTheFirstLine() throws {
+    let document = try opened(lines(["Home:", "\tPage 1 @open:"]))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    let inserted = appendEmptyTask(on: page.id, today: "2026-12-18", in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: inserted.document)[0])[0])
+    #expect(tasks.map(\.text) == [""])
+    #expect(tasks.first?.tags == [Tag(name: "added", value: "2026-12-18")])
+}
+
+@Test func clickingABlankLineOnAFullPageRollsForward() throws {
+    var rows = ["Home:", "\tPage 1 @open:"]
+    for number in 1...30 {
+        rows.append("\t\t- Task \(number)")
+    }
+    var document = try opened(lines(rows))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    let inserted = appendEmptyTask(on: page.id, today: "2026-12-18", in: document)
+    document = inserted.document
+    let rolled = pages(of: notebooks(in: document)[0])
+    #expect(rolled.map(\.name) == ["Page 1", "Page 2"])
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(directTasks(of: rolled[1]).map(\.id) == [inserted.taskID].compactMap { $0 })
+    #expect(hasTag(rolled[1].tags, "open"))
+}
+
 @Test func returnInsertsASiblingAndPasteDoesNotStampAdded() throws {
     var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
     let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
@@ -124,6 +181,132 @@ func opened(_ text: String) throws -> Document {
     #expect(text.contains("- Beta @waiting(Dana)"))
     #expect(text.contains("\t\tA note"))
     #expect(!text.contains("Beta @waiting(Dana) @added"))
+}
+
+@Test func taskPaperPasteDropsTheLeadingDash() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    document = paste("- Milk @waiting(Dana)\n- Eggs\n", after: alpha.id, in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha", "Milk", "Eggs"])
+    #expect(tasks[1].tags.contains { $0.name == "waiting" && $0.value == "Dana" })
+    #expect(!serialize(document).contains("- - "))
+}
+
+@Test func taskPaperPasteKeepsAnIndentedNoteOnItsTask() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    document = paste("- Task 2\n\tThis is a quick note.\n- Next\n", after: alpha.id, in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha", "Task 2", "Next"])
+    let note = try #require(tasks[1].children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    #expect(note.text == "This is a quick note.")
+    #expect(serialize(document).contains("\t\t- Task 2\n\t\t\tThis is a quick note.\n"))
+}
+
+@Test func plainLinesPasteAsTasksAndDoneCanBeCleared() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    let alpha = try #require(directTasks(of: page).first)
+    document = paste("Milk\nEggs", after: alpha.id, in: document)
+    #expect(directTasks(of: pages(of: notebooks(in: document)[0])[0]).map(\.text) == ["Alpha", "Milk", "Eggs"])
+    document = paste("Bread", onto: page.id, in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha", "Milk", "Eggs", "Bread"])
+    document = markDone(taskID: tasks[1].id, today: "2026-12-19", in: document)
+    #expect(hasTag(directTasks(of: pages(of: notebooks(in: document)[0])[0])[1].tags, "done"))
+    document = clearDone(taskID: tasks[1].id, in: document)
+    #expect(!hasTag(directTasks(of: pages(of: notebooks(in: document)[0])[0])[1].tags, "done"))
+    let copied = copiedText(taskIDs: [tasks[1].id, tasks[2].id], in: document)
+    #expect(copied == "- Milk\n- Eggs\n")
+}
+
+@Test func pasteBeyondThirtyTasksStartsTheNextPage() throws {
+    var rows = ["Home:", "\tPage 1 @open:"]
+    for number in 1...25 {
+        rows.append("\t\t- Task \(number)")
+    }
+    var document = try opened(lines(rows))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    let pasted = (1...12).map { "- Pasted \($0)" }.joined(separator: "\n")
+    document = paste(pasted, onto: page.id, in: document)
+    let rolled = pages(of: notebooks(in: document)[0])
+    #expect(rolled.map(\.name) == ["Page 1", "Page 2"])
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(directTasks(of: rolled[0]).last?.text == "Pasted 5")
+    #expect(!hasTag(rolled[0].tags, "open"))
+    #expect(directTasks(of: rolled[1]).map(\.text) == (6...12).map { "Pasted \($0)" })
+    #expect(hasTag(rolled[1].tags, "open"))
+}
+
+@Test func pasteAfterATaskSpillsAcrossAsManyPagesAsNeeded() throws {
+    let rows = ["Home:", "\tPage 1 @open:", "\t\t- Alpha"]
+    var document = try opened(lines(rows))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let pasted = (1...65).map { "- Pasted \($0)" }.joined(separator: "\n")
+    document = paste(pasted, after: alpha.id, in: document)
+    let rolled = pages(of: notebooks(in: document)[0])
+    #expect(rolled.count == 3)
+    #expect(rolled.map { directTasks(of: $0).count } == [30, 30, 6])
+    #expect(directTasks(of: rolled[0]).first?.text == "Alpha")
+    #expect(directTasks(of: rolled[1]).first?.text == "Pasted 30")
+    #expect(directTasks(of: rolled[2]).map(\.text) == (60...65).map { "Pasted \($0)" })
+    #expect(!hasTag(rolled[0].tags, "open"))
+    #expect(!hasTag(rolled[1].tags, "open"))
+    #expect(hasTag(rolled[2].tags, "open"))
+}
+
+@Test func pasteOverflowMovesAheadOfTasksAlreadyOnTheNextPage() throws {
+    var rows = ["Home:", "\tPage 1:"]
+    for number in 1...28 {
+        rows.append("\t\t- Task \(number)")
+    }
+    rows.append("\tPage 2 @open:")
+    rows.append("\t\t- Later")
+    var document = try opened(lines(rows))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    document = paste("One\nTwo\nThree\nFour\nFive", onto: page.id, in: document)
+    let rolled = pages(of: notebooks(in: document)[0])
+    #expect(rolled.count == 2)
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(directTasks(of: rolled[0]).suffix(2).map(\.text) == ["One", "Two"])
+    #expect(directTasks(of: rolled[1]).map(\.text) == ["Three", "Four", "Five", "Later"])
+    #expect(hasTag(rolled[1].tags, "open"))
+}
+
+@Test func pasteNotesStayWithTheirTaskAndDoNotCountTowardThirty() throws {
+    var rows = ["Home:", "\tPage 1 @open:"]
+    for number in 1...29 {
+        rows.append("\t\t- Task \(number)")
+    }
+    var document = try opened(lines(rows))
+    let page = pages(of: notebooks(in: document)[0])[0]
+    document = paste("- Pasted\n\tA note\n- Overflow", onto: page.id, in: document)
+    let rolled = pages(of: notebooks(in: document)[0])
+    #expect(rolled.map(\.name) == ["Page 1", "Page 2"])
+    #expect(directTasks(of: rolled[0]).count == 30)
+    #expect(directTasks(of: rolled[0]).last?.text == "Pasted")
+    let note = try #require(directTasks(of: rolled[0]).last?.children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    #expect(note.text == "A note")
+    #expect(directTasks(of: rolled[1]).map(\.text) == ["Overflow"])
+    #expect(hasTag(rolled[1].tags, "open"))
+}
+
+@Test func pasteIntoABlankLineUsesThatLineForTheFirstItem() throws {
+    var document = try opened(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    let alpha = try #require(directTasks(of: pages(of: notebooks(in: document)[0])[0]).first)
+    let inserted = insertSibling(after: alpha.id, today: "2026-12-19", in: document)
+    document = inserted.document
+    let blank = try #require(inserted.taskID)
+    document = paste("- Milk\n- Eggs\n", after: blank, in: document)
+    let tasks = directTasks(of: pages(of: notebooks(in: document)[0])[0])
+    #expect(tasks.map(\.text) == ["Alpha", "Milk", "Eggs"])
 }
 
 @Test func deleteAndNoteAndRename() throws {

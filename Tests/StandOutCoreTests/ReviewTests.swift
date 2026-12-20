@@ -96,9 +96,7 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(text.contains("- Beta @dismissed(2026-12-16)"))
     #expect(text.contains("Page 2 @open:"))
     act(&harness, .nothingStandsOut)
-    #expect(harness.state.phase == .list)
-    #expect(harness.state.pageName == "Page 2")
-    #expect(harness.state.finishedSomething == false)
+    #expect(harness.ended)
     #expect(!serialize(harness.document).contains("Page 2 @dismissed"))
     #expect(hasTag(pages(of: notebooks(in: harness.document)[0])[1].tags, "open"))
 }
@@ -135,9 +133,24 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     ]))
     #expect(harness.state.lines == ["Parent"])
     act(&harness, .nothingStandsOut)
-    #expect(harness.state.phase == .list)
-    #expect(harness.state.pageName == "Page 1")
+    #expect(harness.ended)
     #expect(!serialize(harness.document).contains("@dismissed"))
+    #expect(serialize(harness.document).contains("- Parent"))
+}
+
+@Test func nothingStandsOutEndsReviewWhenTheOpenPageIsTheOnlyActivePage() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1 @open:",
+        "\t\t- Alpha"
+    ]))
+    act(&harness, .nothingStandsOut)
+    #expect(harness.ended)
+    let text = serialize(harness.document)
+    #expect(text.contains("Page 1 @open:"))
+    #expect(text.contains("- Alpha"))
+    #expect(!text.contains("@dismissed"))
+    #expect(!text.contains("@done"))
 }
 
 @Test func doneForNowWritesTheNewLineAndCancelReturnsToTheTask() throws {
@@ -154,7 +167,7 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(harness.state.phase == .working)
     #expect(!serialize(harness.document).contains("@done"))
     act(&harness, .beginRephrase)
-    act(&harness, .confirmRephrase("Alpha again"))
+    act(&harness, .confirmRephrase("Alpha again", note: ""))
     #expect(harness.state.phase == .list)
     #expect(harness.state.finishedSomething == true)
     let text = serialize(harness.document)
@@ -164,11 +177,55 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(directTasks(of: openPage).map(\.text) == ["Gamma", "Alpha again"])
 }
 
+@Test func doneForNowPutsAConfirmationNoteOnTheNewTask() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    #expect(reviewActions(saving: "Ask Dana", before: .beginRephrase) == [.beginRephrase])
+    for action in reviewActions(saving: "Ask Dana", before: .beginRephrase) {
+        act(&harness, action)
+    }
+    for action in reviewActions(saving: "Ask Dana", before: .confirmRephrase("Alpha again", note: "Ask Dana")) {
+        act(&harness, action)
+    }
+    let original = try #require(directTasks(of: pages(of: notebooks(in: harness.document)[0])[0]).first)
+    #expect(original.text == "Alpha")
+    #expect(hasTag(original.tags, "done"))
+    #expect(original.children.isEmpty)
+    let rewritten = try #require(directTasks(of: pages(of: notebooks(in: harness.document)[0])[1]).last)
+    #expect(rewritten.text == "Alpha again")
+    let note = try #require(rewritten.children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    #expect(note.text == "Ask Dana")
+}
+
+@Test func emptyDoneForNowKeepsAConfirmationNoteOnTheOriginalTask() throws {
+    var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    act(&harness, .beginRephrase)
+    act(&harness, .confirmRephrase("   ", note: "Ask Dana"))
+    let original = try #require(directTasks(of: pages(of: notebooks(in: harness.document)[0])[0]).first)
+    #expect(hasTag(original.tags, "done"))
+    let note = try #require(original.children.compactMap { block -> Note? in
+        if case .note(let note) = block { return note }
+        return nil
+    }.first)
+    #expect(note.text == "Ask Dana")
+    #expect(!serialize(harness.document).contains("@added"))
+}
+
 @Test func emptyDoneForNowAddsNothing() throws {
     var harness = try beginReview(lines(["Home:", "\tPage 1 @open:", "\t\t- Alpha"]))
     act(&harness, .open(harness.state.taskIDs[0]))
     act(&harness, .beginRephrase)
-    act(&harness, .confirmRephrase("   "))
+    act(&harness, .confirmRephrase("   ", note: ""))
     #expect(harness.state.phase == .list)
     let text = serialize(harness.document)
     #expect(text.contains("- Alpha @done(2026-12-16)"))

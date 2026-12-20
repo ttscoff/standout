@@ -138,11 +138,10 @@ struct ReviewView: View {
         let openable = !done && !dismissed
         let lifted = openable && hoveredTask == task.id
         let card = taskBody(task, done: done, dismissed: dismissed, prominent: false)
-            .modifier(GlassPanel(tint: done || dismissed ? ReviewGlass.quiet : ReviewGlass.tint, lifted: lifted))
+            .modifier(GlassPanel(tint: done ? ReviewGlass.quiet : ReviewGlass.tint, lifted: lifted))
             .scaleEffect(lifted ? 1.03 : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: lifted)
             .matchedGeometryEffect(id: task.id, in: cards)
-            .opacity(dismissed ? 0.55 : 1)
         if openable {
             Button {
                 choose(task.id)
@@ -161,11 +160,19 @@ struct ReviewView: View {
 
     private func taskBody(_ task: Task, done: Bool, dismissed: Bool, prominent: Bool) -> some View {
         VStack(alignment: .leading, spacing: prominent ? 10 : 0) {
-            Text(task.text.isEmpty ? " " : task.text)
-                .font(.system(size: prominent ? 26 : 16, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(ReviewGlass.ink.opacity(dismissed ? 0.55 : 1))
-                .strikethrough(done)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if dismissed {
+                    Circle()
+                        .fill(Color(red: 0.93, green: 0.45, blue: 0.08))
+                        .frame(width: 8, height: 8)
+                        .accessibilityLabel("Dismissed")
+                }
+                Text(task.text.isEmpty ? " " : task.text)
+                    .font(.system(size: prominent ? 26 : 16, weight: prominent ? .semibold : .medium))
+                    .foregroundStyle(ReviewGlass.ink)
+                    .strikethrough(done)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if prominent {
                 ForEach(detailLines(of: task)) { line in
                     Text(line.text.isEmpty ? " " : line.text)
@@ -197,11 +204,12 @@ struct ReviewView: View {
                     .matchedGeometryEffect(id: task.id, in: cards)
             }
             glassField(text: $state.rephrase, prompt: "Rephrase") {
-                document.performReview(.confirmRephrase(state.rephrase))
+                confirmDoneForNow()
             }
+            noteField
             HStack(spacing: 12) {
                 ReviewActionButton(title: "Confirm", prominent: true) {
-                    document.performReview(.confirmRephrase(state.rephrase))
+                    confirmDoneForNow()
                 }
                 ReviewActionButton(title: "Cancel", prominent: false) {
                     document.performReview(.cancelRephrase)
@@ -234,7 +242,7 @@ struct ReviewView: View {
             }
             ReviewActionButton(title: "Done for now", prominent: false) {
                 state.rephrase = task.text
-                perform(.beginRephrase)
+                document.performReview(.beginRephrase)
             }
         }
     }
@@ -318,7 +326,14 @@ struct ReviewView: View {
         }
     }
 
+    private func confirmDoneForNow() {
+        let note = state.note
+        state.note = ""
+        document.performReview(.confirmRephrase(state.rephrase, note: note))
+    }
+
     private func submitNote() {
+        if state.review?.phase == .rephrase { return }
         perform(.addNote(state.note))
     }
 

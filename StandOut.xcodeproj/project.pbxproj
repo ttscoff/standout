@@ -7,9 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		12B65B6E2EEF2A90014EDCF0 /* wood@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 841A7C5D2B9215F47E6E0E21 /* wood@2x.png */; };
 		18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B364BAD056A52EDE7C0A882 /* ReviewView.swift */; };
 		32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */; };
+		3357F2502D529837BC9D210C /* GochiHand-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = A782402FE6A70B43385C0338 /* GochiHand-Regular.otf */; };
 		46115426F5F2959649E61FAA /* StandOut.icon in Resources */ = {isa = PBXBuildFile; fileRef = 21A925E4F5FADE2039EE34A9 /* StandOut.icon */; };
+		7FC8DD873C1A136E2919D3B7 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = FE37062FF55A0E054FEBBB7F /* OFL.txt */; };
 		A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */; };
 		A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACED2496B06BD8A6E9AED91 /* EditorView.swift */; };
 		CB9CF125D802E3ED3CCBD736 /* StandOutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 753024E15A89DFC36695D831 /* StandOutCore */; };
@@ -24,10 +27,13 @@
 		378B3EADE5E87EAC61D527A8 /* StandOut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StandOut.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6BEFED6738B0BDD1BA17CE61 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SparklePublicEDKey.xcconfig; sourceTree = "<group>"; };
+		841A7C5D2B9215F47E6E0E21 /* wood@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wood@2x.png"; sourceTree = "<group>"; };
 		8ACED2496B06BD8A6E9AED91 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		8ADC87263B885C25C553E5B4 /* feellike */ = {isa = PBXFileReference; lastKnownFileType = folder; name = feellike; path = .; sourceTree = SOURCE_ROOT; };
+		A782402FE6A70B43385C0338 /* GochiHand-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "GochiHand-Regular.otf"; sourceTree = "<group>"; };
 		CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceStore.swift; sourceTree = "<group>"; };
 		D3169E6537482DFDB10AFA08 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		FE37062FF55A0E054FEBBB7F /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -43,6 +49,15 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		1552851B33DD4C7998D34ED3 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				A782402FE6A70B43385C0338 /* GochiHand-Regular.otf */,
+				FE37062FF55A0E054FEBBB7F /* OFL.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
 		33B418DEE480B2BA0DCA4361 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -68,6 +83,8 @@
 				CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */,
 				0B364BAD056A52EDE7C0A882 /* ReviewView.swift */,
 				01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */,
+				841A7C5D2B9215F47E6E0E21 /* wood@2x.png */,
+				1552851B33DD4C7998D34ED3 /* Fonts */,
 			);
 			path = StandOut;
 			sourceTree = "<group>";
@@ -155,7 +172,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3357F2502D529837BC9D210C /* GochiHand-Regular.otf in Resources */,
+				7FC8DD873C1A136E2919D3B7 /* OFL.txt in Resources */,
 				46115426F5F2959649E61FAA /* StandOut.icon in Resources */,
+				12B65B6E2EEF2A90014EDCF0 /* wood@2x.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -207,7 +227,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = StandOut/Info.plist;
@@ -216,7 +236,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut;
 				PRODUCT_MODULE_NAME = StandOut;
 				PRODUCT_NAME = StandOut;
@@ -233,7 +253,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGNING_REQUIRED = NO;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				ENABLE_APP_SANDBOX = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = StandOut/Info.plist;
@@ -242,7 +262,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut;
 				PRODUCT_MODULE_NAME = StandOut;
 				PRODUCT_NAME = StandOut;

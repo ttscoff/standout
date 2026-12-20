@@ -1,4 +1,9 @@
-project: StandOut
+template: project
+project: standout
+readme: src/_README.md
+changelog: CHANGELOG.md
+download_title: StandOut
+download_id: 133
 sparkle_version: 2.11.0
 sparkle_feed: https://updates.brettterpstra.com/standout.xml
 sparkle_appcast: standout.xml
@@ -101,7 +106,7 @@ export SPARKLE_KEY_ACCOUNT="[%sparkle_key_account]"
 
 ## Deploy (increment:patch)
 
-Bumps the version, updates `CHANGELOG.md` with `changelog -u`, builds a Developer ID release, notarizes it, zips it without AppleDouble files, writes `standout.xml`, and uploads the zip, release notes, and feed to S3. After a successful publish, commits the version files and changelog as `Release X.Y.Z (BUILD)` and creates annotated tag `X.Y.Z` if it does not already exist. A failure stops the rest, so a failed publish does not commit or tag. The tag is not pushed.
+Bumps the version, updates `CHANGELOG.md` with `changelog -u`, builds a Developer ID release, notarizes it, zips it without AppleDouble files, writes `standout.xml`, and uploads the zip, release notes, and feed to S3. After a successful publish, commits the version files and changelog as `Release X.Y.Z (BUILD)` and creates annotated tag `X.Y.Z` if it does not already exist. Then it updates the StandOut project page and changelog on the blog, and updates the download row. A failure stops the rest, so a failed publish does not commit or tag. The tag is not pushed.
 
 `howzit -r deploy` bumps the patch number. `howzit -r deploy -- none` ships the version already in `project.yml` (use that for the first public build if 1.0 should be the version on the feed, and when a publish fails after the bump).
 
@@ -192,9 +197,68 @@ else
 fi
 ```
 
+@include(Update GitHub README)
+@include(Update Blog Project)
+@include(Update Download)
+
 @after
 - Push the release commit and tag (`git push && git push origin X.Y.Z`)
+- Deploy the blog with the new project page, changelog, and download
 @end
+
+## Update GitHub README
+
+Writes `README.md` from `src/_README.md` for GitHub. Jekyll blocks stay out. The version comes from `project.yml`, so this does not need a git tag.
+
+```run
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+src = 'src/_README.md'
+dest = 'README.md'
+readme = File.read(src)
+content = readme.match(/(?<=<!--README-->)(.*?)(?=<!--END README-->)/m)[0]
+version = File.read('project.yml')[/MARKETING_VERSION:\s*"([^"]+)"/, 1]
+raise 'could not read MARKETING_VERSION from project.yml' if version.nil? || version.empty?
+
+content.gsub!(/<!--VER-->(.*?)<!--END VER-->/, version)
+content.gsub!(/<!--GITHUB-->(.*?)<!--END GITHUB-->/m, '\1')
+content.gsub!(/<!--JEKYLL-->(.*?)<!--END JEKYLL-->/m, '\1')
+content.gsub!(/<!--JEKYLL(.*?)-->/m, '')
+content.gsub!(/\n{3,}/, "\n\n")
+File.write(dest, content.strip + "\n")
+puts "Wrote #{dest}"
+```
+
+## Update Download
+
+Updates the StandOut row in `~/Sites/dev/bt/downloads.csv`. The file name is `StandOut-VERSION-BUILD.dmg`, from `project.yml`. The row is rewritten in place. This does not commit or push the blog.
+
+```run
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require 'csv'
+
+project = File.read('project.yml')
+version = project[/MARKETING_VERSION:\s*"([^"]+)"/, 1]
+build = project[/CURRENT_PROJECT_VERSION:\s*(\d+)/, 1]
+raise 'could not read version from project.yml' if version.to_s.empty? || build.to_s.empty?
+
+path = File.expand_path('~/Sites/dev/bt/downloads.csv')
+lines = File.readlines(path)
+index = lines.index { |line| line.start_with?('133,') || line.split(',', 3)[1] == 'StandOut' }
+raise 'StandOut download row not found' unless index
+
+row = CSV.parse_line(lines[index])
+row[2] = "/downloads/StandOut-#{version}-#{build}.dmg"
+row[3] = version
+row[6] = '/images/projecticons/standout.png'
+row[7] = Time.now.strftime('%a %b %d %H:%M:%S %z %Y')
+lines[index] = CSV.generate_line(row)
+File.write(path, lines.join)
+puts "Updated StandOut download to #{version} (#{build})"
+```
 
 ## Set up the updates CDN
 

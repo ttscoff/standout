@@ -53,7 +53,7 @@ A review item is a task that is a direct child of a page. Notes and subtasks und
 
 New items land on the notebook's `@open` page.
 
-The open page accepts 30 direct child tasks, done lines included. The 30th task stays on that page. The page then loses `@open`, and the next capture creates `Page N` with `@open` and lands there. You can start a new page sooner. Starting one removes `@open` from the current open page and creates the next page the same way.
+The open page accepts 30 direct child tasks, done lines included. The 30th task stays on that page. The page then loses `@open`, and the next capture or Return creates `Page N` with `@open` and lands there. You can start a new page sooner. Starting one removes `@open` from the current open page and creates the next page the same way.
 
 Done lines stay on the page where they were finished. The app does not move them to an Archive project.
 
@@ -82,7 +82,7 @@ Blank lines, notes, unknown tags, and projects nested under a task or under a pa
 
 The window shows the whole file. Notebooks, pages, and tasks are indented in file order. `@done` tasks are struck through. `@dismissed` tasks are dimmed. A dismissed page starts collapsed.
 
-**Return** on a task inserts a sibling task where you are. Tasks created this way, and tasks created by capture, get `@added` with today's date. Pasted text is stored as pasted.
+**Return** on a task inserts a sibling task where you are. If that page already holds 30 direct tasks, the new task lands on the next open page. Tasks created this way, and tasks created by capture, get `@added` with today's date. Pasted text is stored as pasted.
 
 **Capture** appends a task to the `@open` page of the notebook that contains the caret.
 
@@ -100,7 +100,7 @@ How you scan, open a task, and leave a page is specified in [Review by scanning]
 
 These page rules still hold. An active page is not `@dismissed` and has at least one outstanding task. The `@open` page is included. If the notebook has no active page, the review says the list is clear. Capture still appends to the open page.
 
-**Nothing stands out** on a first look dismisses a closed page and its outstanding tasks, and leaves the open page as it is. After something was finished on this visit, the page stays active and the session moves on. After the last active page, the session arrives at the first page that is still active, as a new visit. The open page is never bulk-dismissed.
+**Nothing stands out** on a first look dismisses a closed page and its outstanding tasks, and leaves the open page as it is. After something was finished on this visit, the page stays active and the session moves on. After the last active page, the session arrives at the first page that is still active, as a new visit. The open page is never bulk-dismissed. If the open page is the only active page, **Nothing stands out** ends the review.
 
 The place in a review is stored with the app, tied to the file, and is not written into the TaskPaper file.
 

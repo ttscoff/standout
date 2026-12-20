@@ -117,7 +117,7 @@ public enum ReviewAction: Equatable {
     case nothingStandsOut
     case done
     case beginRephrase
-    case confirmRephrase(String)
+    case confirmRephrase(String, note: String)
     case cancelRephrase
     case addNote(String)
     case capture(String)
@@ -130,6 +130,12 @@ public func reviewActions(saving note: String, before action: ReviewAction) -> [
     if case .addNote(let text) = action {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? [] : [.addNote(body)]
+    }
+    switch action {
+    case .beginRephrase, .cancelRephrase, .confirmRephrase(_, _):
+        return [action]
+    default:
+        break
     }
     let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return [action] }
@@ -271,6 +277,11 @@ private func moveOn(document: Document, state: ReviewState, after index: Int) ->
             ended: false
         )
     }
+    if next == index,
+       let page = page(in: notebook, index: index),
+       hasTag(page.tags, "open") {
+        return ReviewUpdate(document: document, state: state, ended: true)
+    }
     return ReviewUpdate(
         document: document,
         state: arrival(notebook: notebook, notebookName: notebook.name, pageIndex: next),
@@ -352,14 +363,17 @@ private func finishCurrent(
     document: Document,
     state: ReviewState,
     today: String,
-    replacement: String?
+    replacement: String?,
+    note: String = ""
 ) -> ReviewUpdate {
     guard state.taskIDs.indices.contains(state.currentIndex) else { return unchanged(document, state) }
     let finishedID = state.taskIDs[state.currentIndex]
     var document = markDone(taskID: finishedID, today: today, in: document)
+    var noteTarget = finishedID
     if let replacement {
         let trimmed = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
+            let before = taskIDs(in: document)
             document = capture(
                 trimmed,
                 notebook: state.notebookName,
@@ -367,9 +381,32 @@ private func finishCurrent(
                 today: today,
                 in: document
             )
+            if let created = taskIDs(in: document).first(where: { !before.contains($0) }) {
+                noteTarget = created
+            }
         }
     }
+    document = addNote(note, to: noteTarget, in: document)
     return returnToList(document: document, state: state)
+}
+
+private func taskIDs(in document: Document) -> [UUID] {
+    var ids: [UUID] = []
+    func walk(_ blocks: [Block]) {
+        for block in blocks {
+            switch block {
+            case .task(let task):
+                ids.append(task.id)
+                walk(task.children)
+            case .project(let project):
+                walk(project.children)
+            default:
+                break
+            }
+        }
+    }
+    walk(document.blocks)
+    return ids
 }
 
 private func captureDuringReview(
@@ -448,11 +485,12 @@ public func applyReview(
         var state = state
         state.phase = .working
         return ReviewUpdate(document: document, state: state, ended: false)
-    case .confirmRephrase(let text):
+    case .confirmRephrase(let text, let note):
         guard state.phase == .rephrase else { return unchanged(document, state) }
-        return finishCurrent(document: document, state: state, today: today, replacement: text)
+        return finishCurrent(document: document, state: state, today: today, replacement: text, note: note)
     case .addNote(let text):
-        guard state.phase == .working, state.taskIDs.indices.contains(state.currentIndex) else {
+        guard state.phase == .working || state.phase == .rephrase,
+              state.taskIDs.indices.contains(state.currentIndex) else {
             return unchanged(document, state)
         }
         let updated = addNote(text, to: state.taskIDs[state.currentIndex], in: document)

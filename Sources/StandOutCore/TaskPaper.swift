@@ -267,7 +267,7 @@ public func serialize(_ document: Document) -> String {
     return rows.joined(separator: "\n") + "\n"
 }
 
-private func serializeBlocks(_ blocks: [Block], indent: Int) -> [String] {
+func serializeBlocks(_ blocks: [Block], indent: Int) -> [String] {
     let pad = String(repeating: "\t", count: indent)
     var rows: [String] = []
     for block in blocks {
