@@ -1,3 +1,23 @@
+### 1.0.8
+
+2026-12-23 10:34
+
+#### CHANGED
+
+- If the destination file changed on disk, Quick Entry leaves the panel open and says the task wasn't added.
+
+#### NEW
+
+- **Quick Entry** opens a panel from any app with Control-Option-Command-Space, or from the StandOut menu. A task, or a pasted list, goes to the end of the open page in the notebook you were looking at. Indented notes stay with their task.
+- **Return** adds the Quick Entry text. A pasted list stays in the panel until Return. **Shift-Return** adds a line. **Escape**, or a click outside, closes the panel without adding anything.
+- **Settings**, with Command-comma, changes the Quick Entry shortcut. **Restore Default** returns to Control-Option-Command-Space. If the shortcut cannot be registered, Settings says so and keeps the previous shortcut.
+- **Start Quick Entry helper at login** is on by default. The helper keeps the shortcut available when StandOut is closed, and StandOut stays in the background when a task is added.
+- **Undo Quick Entry** reverses a Quick Entry addition.
+
+#### IMPROVED
+
+- **Nothing stands out** says how many tasks will be dismissed when pressing it would mark them.
+
 ### 1.0.7
 
 2026-12-20 11:33
