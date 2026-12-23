@@ -104,12 +104,21 @@ struct ReviewView: View {
             Button {
                 document.performReview(.nothingStandsOut)
             } label: {
-                Text("Nothing stands out")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(ReviewGlass.ink.opacity(0.72))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 28)
+                VStack(spacing: 2) {
+                    Text("Nothing stands out")
+                        .font(.system(size: 15, weight: .medium))
+                    if let model = state.file.document {
+                        let count = tasksDismissedByNothingStandsOut(in: model, state: review)
+                        if count > 0 {
+                            Text(count == 1 ? "1 task will be dismissed" : "\(count) tasks will be dismissed")
+                                .font(.system(size: 12))
+                        }
+                    }
+                }
+                .foregroundStyle(ReviewGlass.ink.opacity(0.72))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .padding(.horizontal, 28)
                     .background {
                         Capsule(style: .continuous)
                             .fill(.regularMaterial)

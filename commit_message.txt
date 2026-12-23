@@ -1,17 +1,11 @@
-Add placeholders, Tab notes, and Review polish
+Add Quick Entry and Review dismissal counts
 
-@new Empty notebook lines show **Enter a task**, and a note line shows **Add a note**.
-@new **Tab** turns the current line into a note under the task above it, and **Shift-Tab** turns a note back into a task.
-@new **Notes** can be edited on the page.
-@new **Edit** has a select-all checkbox at the top of the page, and **Re-enter** copies every selected task to the end of the list.
-@fixed **Open Recent** lists files you opened lately.
-@changed A **blank line** is not kept: Return on an empty line does nothing, and leaving the line empty removes it.
-@changed **Backspace** at the start of a line moves to the end of the previous task or note.
-@changed **Notes** show in lighter gray on the notebook page.
-@changed **Review** uses the notebook wood background, slightly transparent cards, and faded finished tasks.
-@improved Empty lines are removed before **Review** starts.
-@improved Done tasks use a **thicker strikethrough**.
+@new **Quick Entry** opens a panel from any app with Control-Option-Command-Space, or from the StandOut menu. A task, or a pasted list, goes to the end of the open page in the notebook you were looking at. Indented notes stay with their task.
+@new **Return** adds the Quick Entry text. A pasted list stays in the panel until Return. **Shift-Return** adds a line. **Escape**, or a click outside, closes the panel without adding anything.
+@new **Settings…**, with Command-comma, changes the Quick Entry shortcut. **Restore Default** returns to Control-Option-Command-Space. If the shortcut cannot be registered, Settings says so and keeps the previous shortcut.
+@new **Start Quick Entry helper at login** is on by default. The helper keeps the shortcut available when StandOut is closed, and StandOut stays in the background when a task is added.
+@new **Undo Quick Entry** reverses a Quick Entry addition.
+@changed If the destination file changed on disk, Quick Entry leaves the panel open and says the task wasn't added.
+@improved **Nothing stands out** says how many tasks will be dismissed when pressing it would mark them.
 
-Tests cover empty-task removal, Tab and Shift-Tab conversion, note editing, and Review dropping empty tasks.
-README describes the notebook, Review, and Edit changes.
-Version is 1.0.6 (7).
+The Quick Entry helper is embedded in the app and signed with the release build. Sparkle embedding waits until Xcode finishes copying the framework. Tests cover Quick Entry additions and the Review dismissal count. README describes Quick Entry and the Review subtitle.

@@ -130,6 +130,44 @@ func todayStamp(now: Date = Date()) -> String {
     return formatter.string(from: now)
 }
 
+final class StandOutDocumentWindow: NSWindow {
+    private var blocksOrdering: Bool {
+        MainActor.assumeIsolated { QuickEntryLaunch.suppressesWindows }
+    }
+
+    override func orderFront(_ sender: Any?) {
+        if blocksOrdering {
+            super.orderOut(nil)
+            return
+        }
+        super.orderFront(sender)
+    }
+
+    override func orderFrontRegardless() {
+        if blocksOrdering {
+            super.orderOut(nil)
+            return
+        }
+        super.orderFrontRegardless()
+    }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if blocksOrdering {
+            super.orderOut(nil)
+            return
+        }
+        super.makeKeyAndOrderFront(sender)
+    }
+
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        if blocksOrdering, place != .out {
+            super.order(.out, relativeTo: otherWin)
+            return
+        }
+        super.order(place, relativeTo: otherWin)
+    }
+}
+
 private final class StandOutHost<Content: View>: NSHostingController<Content> {
     override func viewDidAppear() {
         super.viewDidAppear()
@@ -142,6 +180,7 @@ private final class StandOutHost<Content: View>: NSHostingController<Content> {
 @MainActor
 final class StandOutDocument: NSDocument {
     let state: EditorState
+    private var diskBaseline: String?
 
     override init() {
         state = EditorState(file: openFile(newDocumentText))
@@ -151,9 +190,25 @@ final class StandOutDocument: NSDocument {
 
     override class var autosavesInPlace: Bool { true }
 
+    override func showWindows() {
+        if QuickEntryLaunch.suppressesWindows {
+            if windowControllers.isEmpty {
+                makeWindowControllers()
+            }
+            for controller in windowControllers {
+                if let window = controller.window {
+                    QuickEntryLaunch.hideWindow(window)
+                    window.orderOut(nil)
+                }
+            }
+            return
+        }
+        super.showWindows()
+    }
+
     override func makeWindowControllers() {
         let host = StandOutHost(rootView: EditorView(document: self))
-        let window = NSWindow(contentViewController: host)
+        let window = StandOutDocumentWindow(contentViewController: host)
         window.setContentSize(NSSize(width: 640, height: 720))
         window.minSize = NSSize(width: 420, height: 320)
         window.titleVisibility = .visible
@@ -167,6 +222,7 @@ final class StandOutDocument: NSDocument {
         // NSDocument's read is nonisolated; the editor state is main-actor isolated.
         try MainActor.assumeIsolated {
             let text = String(data: data, encoding: .utf8) ?? ""
+            diskBaseline = text
             state.file = openFile(text)
             undoManager?.removeAllActions()
             state.collapsed = dismissedPageIDs(in: state.file.document)
@@ -296,7 +352,11 @@ final class StandOutDocument: NSDocument {
         return super.validateMenuItem(menuItem)
     }
 
-    private func commitPendingText() {
+    func commitPendingTextForQuickEntry() {
+        commitPendingText()
+    }
+
+    func commitPendingText() {
         for controller in windowControllers {
             controller.window?.makeFirstResponder(nil)
         }
@@ -392,7 +452,10 @@ final class StandOutDocument: NSDocument {
             // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
             Swift.Task { @MainActor in
                 if error == nil {
+                    self.diskBaseline = self.currentText()
                     self.rememberPlace()
+                    QuickEntryReceiver.shared.observeFileURL(of: self)
+                    QuickEntryReceiver.shared.documentSaved(self)
                     if clearConflict {
                         self.state.showConflict = false
                     }
@@ -407,6 +470,7 @@ final class StandOutDocument: NSDocument {
         // StandOutCore.Task is the model type, so the hop has to name Swift.Task.
         Swift.Task { @MainActor in
             self.rememberPlace()
+            QuickEntryReceiver.shared.documentSaved(self)
         }
     }
 
@@ -418,6 +482,30 @@ final class StandOutDocument: NSDocument {
         }
     }
 
+    /// Reloads a disk change when the document has no unsaved edits, matching
+    /// the reload that normal disk handling performs for that document.
+    func reloadUnprocessedDiskChangeForQuickEntry() {
+        guard !state.showConflict, !isDocumentEdited,
+              hasUnprocessedDiskChangeForQuickEntry(),
+              let url = fileURL else { return }
+        try? revert(toContentsOf: url, ofType: fileType ?? taskPaperType)
+    }
+
+    /// Reads the file now, so a disk change that file coordination has not
+    /// delivered yet is still noticed before Quick Entry edits the document.
+    func hasUnprocessedDiskChangeForQuickEntry() -> Bool {
+        if state.showConflict { return true }
+        guard let url = fileURL,
+              FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .utf8) else {
+            return false
+        }
+        if text == currentText() { return false }
+        if let diskBaseline, text == diskBaseline { return false }
+        return true
+    }
+
     private func currentText() -> String {
         if let text = writeBack(state.file) { return text }
         if case .raw(let raw) = state.file.body { return raw }
@@ -426,6 +514,9 @@ final class StandOutDocument: NSDocument {
 
     func handleDisk(_ text: String) {
         if text == currentText() { return }
+        // A file notification can arrive while the file on disk still has the
+        // contents this document last read or saved. That is not a change from disk.
+        if let diskBaseline, text == diskBaseline { return }
         switch resolveDiskChange(hasUnsavedEdits: isDocumentEdited) {
         case .reload:
             guard let url = fileURL else { return }

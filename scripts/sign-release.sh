@@ -56,6 +56,14 @@ sign "$BUNDLE/XPCServices/Installer.xpc"
 sign "$BUNDLE/Autoupdate"
 sign "$BUNDLE/Updater.app"
 sign "$FRAMEWORK"
+HELPER="$APP/Contents/Library/LoginItems/StandOutQuickEntry.app"
+if [[ ! -d "$HELPER" ]]; then
+  echo "error: missing $HELPER" >&2
+  exit 1
+fi
+echo "→ signing Quick Entry helper"
+sign "$HELPER"
+require_developer_id "$HELPER"
 sign "$APP"
 
 require_developer_id "$BUNDLE/XPCServices/Downloader.xpc"

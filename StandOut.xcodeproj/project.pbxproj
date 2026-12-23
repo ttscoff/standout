@@ -11,28 +11,72 @@
 		18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B364BAD056A52EDE7C0A882 /* ReviewView.swift */; };
 		32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */; };
 		3357F2502D529837BC9D210C /* GochiHand-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = A782402FE6A70B43385C0338 /* GochiHand-Regular.otf */; };
+		45ED372035CA507C9101F279 /* QuickEntryHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E05F6EA4DF590A972DB958 /* QuickEntryHotKey.swift */; };
 		46115426F5F2959649E61FAA /* StandOut.icon in Resources */ = {isa = PBXBuildFile; fileRef = 21A925E4F5FADE2039EE34A9 /* StandOut.icon */; };
+		5F0C399B6DEBBE2E3014959D /* QuickEntryReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90B1E96ADA5FE0A799C3FC4 /* QuickEntryReceiver.swift */; };
+		7CF78E513D49D18F4E682939 /* QuickEntryLoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16697D6B876AE2093D5141FB /* QuickEntryLoginItem.swift */; };
+		7D190378795CED9760F81798 /* QuickEntryHotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E05F6EA4DF590A972DB958 /* QuickEntryHotKey.swift */; };
 		7FC8DD873C1A136E2919D3B7 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = FE37062FF55A0E054FEBBB7F /* OFL.txt */; };
+		8CBFBCEF928276225ADA6B13 /* QuickEntryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12947E303B2C0AE7B6407C21 /* QuickEntryPanel.swift */; };
+		8FCF181DA3EBEC64E88AA4A5 /* StandOutQuickEntry.app in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 12FED970C6013EC93DDE5FFA /* StandOutQuickEntry.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9F22159D42A0FFFB7A7B5892 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99CA4AA30968C00DF76AD7A1 /* main.swift */; };
 		A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */; };
 		A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ACED2496B06BD8A6E9AED91 /* EditorView.swift */; };
+		B602B8C46B64DC569D53D2B4 /* QuickEntryIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2079E7CA824251CF102C2E34 /* QuickEntryIPC.swift */; };
+		C5B7FF9C0FEF089A305488C3 /* QuickEntryIPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2079E7CA824251CF102C2E34 /* QuickEntryIPC.swift */; };
 		CB9CF125D802E3ED3CCBD736 /* StandOutCore in Frameworks */ = {isa = PBXBuildFile; productRef = 753024E15A89DFC36695D831 /* StandOutCore */; };
+		EECF163B2E2ADCC2C38445C6 /* QuickEntrySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0ACC469BE39EB6328476B21 /* QuickEntrySettings.swift */; };
 		EFB401BBEFC691478441523A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3169E6537482DFDB10AFA08 /* AppDelegate.swift */; };
 		F9062CA73F77A277F2BA1B6B /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = DCA94F3BF573247B78659DEB /* Sparkle */; };
+		FAE141BF7B8852A731C86E5C /* QuickEntryPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12947E303B2C0AE7B6407C21 /* QuickEntryPanel.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		29D69BD6CA094514C77F08AA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A3FE3606CFA193ACCD1B186E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 48480207F38393D170CF21F4;
+			remoteInfo = StandOutQuickEntry;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		14F17F439CCE1AEAE772E263 /* Embed Dependencies */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LoginItems;
+			dstSubfolderSpec = 1;
+			files = (
+				8FCF181DA3EBEC64E88AA4A5 /* StandOutQuickEntry.app in Embed Dependencies */,
+			);
+			name = "Embed Dependencies";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandOutDocument.swift; sourceTree = "<group>"; };
 		0B364BAD056A52EDE7C0A882 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		12947E303B2C0AE7B6407C21 /* QuickEntryPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntryPanel.swift; sourceTree = "<group>"; };
+		12FED970C6013EC93DDE5FFA /* StandOutQuickEntry.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StandOutQuickEntry.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		16697D6B876AE2093D5141FB /* QuickEntryLoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntryLoginItem.swift; sourceTree = "<group>"; };
+		2079E7CA824251CF102C2E34 /* QuickEntryIPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntryIPC.swift; sourceTree = "<group>"; };
 		21A925E4F5FADE2039EE34A9 /* StandOut.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = StandOut.icon; sourceTree = "<group>"; };
 		378B3EADE5E87EAC61D527A8 /* StandOut.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StandOut.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		58BF4D2F57A8E0B8DDFD9BCA /* standout */ = {isa = PBXFileReference; lastKnownFileType = folder; name = standout; path = .; sourceTree = SOURCE_ROOT; };
 		6BEFED6738B0BDD1BA17CE61 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = SparklePublicEDKey.xcconfig; sourceTree = "<group>"; };
+		823FB2367E713319EFA6BD97 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		841A7C5D2B9215F47E6E0E21 /* wood@2x.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wood@2x.png"; sourceTree = "<group>"; };
+		86E05F6EA4DF590A972DB958 /* QuickEntryHotKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntryHotKey.swift; sourceTree = "<group>"; };
 		8ACED2496B06BD8A6E9AED91 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
+		99CA4AA30968C00DF76AD7A1 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		A782402FE6A70B43385C0338 /* GochiHand-Regular.otf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "GochiHand-Regular.otf"; sourceTree = "<group>"; };
+		B0ACC469BE39EB6328476B21 /* QuickEntrySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntrySettings.swift; sourceTree = "<group>"; };
 		CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceStore.swift; sourceTree = "<group>"; };
 		D3169E6537482DFDB10AFA08 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		D90B1E96ADA5FE0A799C3FC4 /* QuickEntryReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickEntryReceiver.swift; sourceTree = "<group>"; };
 		FE37062FF55A0E054FEBBB7F /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -49,6 +93,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		138A9B90F50AF6A69FEFB453 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				86E05F6EA4DF590A972DB958 /* QuickEntryHotKey.swift */,
+				2079E7CA824251CF102C2E34 /* QuickEntryIPC.swift */,
+				12947E303B2C0AE7B6407C21 /* QuickEntryPanel.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
 		1552851B33DD4C7998D34ED3 /* Fonts */ = {
 			isa = PBXGroup;
 			children = (
@@ -81,6 +135,9 @@
 				8ACED2496B06BD8A6E9AED91 /* EditorView.swift */,
 				6BEFED6738B0BDD1BA17CE61 /* Info.plist */,
 				CA10A4521BD7B16DF0D7BA9B /* PlaceStore.swift */,
+				16697D6B876AE2093D5141FB /* QuickEntryLoginItem.swift */,
+				D90B1E96ADA5FE0A799C3FC4 /* QuickEntryReceiver.swift */,
+				B0ACC469BE39EB6328476B21 /* QuickEntrySettings.swift */,
 				0B364BAD056A52EDE7C0A882 /* ReviewView.swift */,
 				01EB0C3DB2B83AC9B4F45E90 /* StandOutDocument.swift */,
 				841A7C5D2B9215F47E6E0E21 /* wood@2x.png */,
@@ -93,6 +150,7 @@
 			isa = PBXGroup;
 			children = (
 				378B3EADE5E87EAC61D527A8 /* StandOut.app */,
+				12FED970C6013EC93DDE5FFA /* StandOutQuickEntry.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -103,14 +161,42 @@
 				21A925E4F5FADE2039EE34A9 /* StandOut.icon */,
 				7CF24DF92E03F42FD4724064 /* Config */,
 				33B418DEE480B2BA0DCA4361 /* Packages */,
+				A7E9F1DE2950942378A48190 /* QuickEntryHelper */,
+				138A9B90F50AF6A69FEFB453 /* Shared */,
 				89E10CACA327CC3F4381DB68 /* StandOut */,
 				8A4425B38C23B102A6A905C7 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
+		A7E9F1DE2950942378A48190 /* QuickEntryHelper */ = {
+			isa = PBXGroup;
+			children = (
+				823FB2367E713319EFA6BD97 /* Info.plist */,
+				99CA4AA30968C00DF76AD7A1 /* main.swift */,
+			);
+			path = QuickEntryHelper;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		48480207F38393D170CF21F4 /* StandOutQuickEntry */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8B7A3381581D78ADFDFA5927 /* Build configuration list for PBXNativeTarget "StandOutQuickEntry" */;
+			buildPhases = (
+				D084521760064F6F75B6E59D /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = StandOutQuickEntry;
+			packageProductDependencies = (
+			);
+			productName = StandOutQuickEntry;
+			productReference = 12FED970C6013EC93DDE5FFA /* StandOutQuickEntry.app */;
+			productType = "com.apple.product-type.application";
+		};
 		8F9C156B7820AEE47931143C /* StandOut */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A06E64306BD8FFF1989DABA8 /* Build configuration list for PBXNativeTarget "StandOut" */;
@@ -118,11 +204,13 @@
 				FEA0F7CF512EAB3874CDF9EA /* Sources */,
 				DEAEB19AF0A386B7BF50AA1C /* Resources */,
 				22C1195EEC627DD499A66915 /* Frameworks */,
+				14F17F439CCE1AEAE772E263 /* Embed Dependencies */,
 				488A0A1A281626F7FB0C7D27 /* Embed Sparkle */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				CF1DDE09BEA939D220DDE0BA /* PBXTargetDependency */,
 			);
 			name = StandOut;
 			packageProductDependencies = (
@@ -163,6 +251,7 @@
 			projectRoot = "";
 			targets = (
 				8F9C156B7820AEE47931143C /* StandOut */,
+				48480207F38393D170CF21F4 /* StandOutQuickEntry */,
 			);
 		};
 /* End PBXProject section */
@@ -191,6 +280,8 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/Sparkle.framework/Versions/B/Sparkle",
+				"$(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/Sparkle.framework/Versions/B/Resources/Info.plist",
 			);
 			name = "Embed Sparkle";
 			outputFileListPaths = (
@@ -204,6 +295,17 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		D084521760064F6F75B6E59D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D190378795CED9760F81798 /* QuickEntryHotKey.swift in Sources */,
+				B602B8C46B64DC569D53D2B4 /* QuickEntryIPC.swift in Sources */,
+				FAE141BF7B8852A731C86E5C /* QuickEntryPanel.swift in Sources */,
+				9F22159D42A0FFFB7A7B5892 /* main.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FEA0F7CF512EAB3874CDF9EA /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -211,12 +313,26 @@
 				EFB401BBEFC691478441523A /* AppDelegate.swift in Sources */,
 				A35D18B6EB09C09C63B0636B /* EditorView.swift in Sources */,
 				A2921E19E1BBA517660D62E8 /* PlaceStore.swift in Sources */,
+				45ED372035CA507C9101F279 /* QuickEntryHotKey.swift in Sources */,
+				C5B7FF9C0FEF089A305488C3 /* QuickEntryIPC.swift in Sources */,
+				7CF78E513D49D18F4E682939 /* QuickEntryLoginItem.swift in Sources */,
+				8CBFBCEF928276225ADA6B13 /* QuickEntryPanel.swift in Sources */,
+				5F0C399B6DEBBE2E3014959D /* QuickEntryReceiver.swift in Sources */,
+				EECF163B2E2ADCC2C38445C6 /* QuickEntrySettings.swift in Sources */,
 				18531DD00B5AC8F0C8737816 /* ReviewView.swift in Sources */,
 				32E31E8EA6BA18E4DE9A69C5 /* StandOutDocument.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		CF1DDE09BEA939D220DDE0BA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 48480207F38393D170CF21F4 /* StandOutQuickEntry */;
+			targetProxy = 29D69BD6CA094514C77F08AA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		8268315BE184272367A32669 /* Debug */ = {
@@ -245,6 +361,31 @@
 			};
 			name = Debug;
 		};
+		834F076B4100EA4DF3561F61 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = QuickEntryHelper/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.7;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut.QuickEntry;
+				PRODUCT_NAME = StandOutQuickEntry;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 		88162B150C56E07FB99C2381 /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 77B4E79E202000F2A8C791A3 /* SparklePublicEDKey.xcconfig */;
@@ -270,6 +411,31 @@
 				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
+		};
+		B1DE8C496851D41198DC942D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 8;
+				ENABLE_APP_SANDBOX = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = QuickEntryHelper/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.7;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ttscoff.StandOut.QuickEntry;
+				PRODUCT_NAME = StandOutQuickEntry;
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
 		};
 		C026F3470C57592402BDA200 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -398,6 +564,15 @@
 			buildConfigurations = (
 				C026F3470C57592402BDA200 /* Debug */,
 				F2B2539700C6EEBE974C9CFD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8B7A3381581D78ADFDFA5927 /* Build configuration list for PBXNativeTarget "StandOutQuickEntry" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B1DE8C496851D41198DC942D /* Debug */,
+				834F076B4100EA4DF3561F61 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

@@ -306,6 +306,20 @@ private func endVisit(document: Document, state: ReviewState, today: String) -> 
     return moveOn(document: document, state: state, after: state.pageIndex)
 }
 
+/// How many outstanding tasks **Nothing stands out** would dismiss on this look.
+/// The count is zero when the button would only leave the page.
+public func tasksDismissedByNothingStandsOut(in document: Document, state: ReviewState) -> Int {
+    guard state.phase == .list || state.phase == .quickRead || state.phase == .lap,
+          !state.taskIDs.isEmpty,
+          !state.finishedSomething,
+          let notebook = notebook(id: state.notebookID, named: state.notebookName, in: document),
+          let page = page(in: notebook, index: state.pageIndex),
+          !hasTag(page.tags, "open") else {
+        return 0
+    }
+    return outstandingTasks(of: page).count
+}
+
 public func dismissPage(notebook name: String, pageIndex: Int, today: String, in document: Document) -> Document {
     dismissPage(notebook: name, notebookID: nil, pageIndex: pageIndex, today: today, in: document)
 }

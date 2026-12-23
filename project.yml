@@ -24,15 +24,28 @@ targets:
       # writes folder.iconcomposer.icon so the asset compiler treats it as the app icon.
       - path: StandOut.icon
         buildPhase: resources
+      - path: Shared
     dependencies:
       - package: StandOutCore
         product: StandOutCore
       - package: Sparkle
         product: Sparkle
         embed: false
+      - target: StandOutQuickEntry
+        embed: true
+        codeSign: false
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/LoginItems
     postBuildScripts:
       - name: Embed Sparkle
         basedOnDependencyAnalysis: false
+        # Xcode also copies the package's Sparkle.framework into the app.
+        # Naming that copy as an input makes this script run after it finishes,
+        # so the script's removal and copy do not overlap Xcode's copy.
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/Sparkle.framework/Versions/B/Sparkle
+          - $(TARGET_BUILD_DIR)/$(FRAMEWORKS_FOLDER_PATH)/Sparkle.framework/Versions/B/Resources/Info.plist
         script: |
           "${SRCROOT}/scripts/embed-sparkle.sh"
     configFiles:
@@ -56,3 +69,23 @@ targets:
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"
           - "@executable_path/../Frameworks"
+  StandOutQuickEntry:
+    type: application
+    platform: macOS
+    sources:
+      - path: QuickEntryHelper
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ttscoff.StandOut.QuickEntry
+        PRODUCT_NAME: StandOutQuickEntry
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: QuickEntryHelper/Info.plist
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        ENABLE_APP_SANDBOX: NO
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0.7"
+        CURRENT_PROJECT_VERSION: "8"
+        SKIP_INSTALL: YES

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # XcodeGen's embed step looks for a file named Sparkle-product, which this
 # binary package never produces. Copy Sparkle.framework in ourselves.
-# Xcode copies the package framework into the app again after this script,
-# so Developer ID signing of Sparkle's helpers happens in sign-release.sh
+# Xcode also copies the package framework into the app. The Embed Sparkle
+# phase lists that copy as an input, so this script runs after Xcode's copy.
+# Developer ID signing of Sparkle's helpers happens in sign-release.sh
 # after the Xcode build finishes.
 set -euo pipefail
 

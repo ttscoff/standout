@@ -77,6 +77,38 @@ func act(_ harness: inout Harness, _ action: ReviewAction, today: String = "2026
     #expect(serialize(harness.document).contains("- Alpha @dismissed(2026-12-16)"))
 }
 
+@Test func nothingStandsOutReportsHowManyTasksItWouldDismiss() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\t\t- Done already @done",
+        "\t\t- Beta",
+        "\t\t- Old @dismissed(2026-12-01)",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    #expect(tasksDismissedByNothingStandsOut(in: harness.document, state: harness.state) == 2)
+    act(&harness, .nothingStandsOut)
+    #expect(tasksDismissedByNothingStandsOut(in: harness.document, state: harness.state) == 0)
+    #expect(harness.state.pageName == "Page 2")
+}
+
+@Test func nothingStandsOutReportsNoDismissalsAfterWork() throws {
+    var harness = try beginReview(lines([
+        "Home:",
+        "\tPage 1:",
+        "\t\t- Alpha",
+        "\t\t- Beta",
+        "\tPage 2 @open:",
+        "\t\t- Gamma"
+    ]))
+    act(&harness, .open(harness.state.taskIDs[0]))
+    act(&harness, .done)
+    #expect(harness.state.finishedSomething == true)
+    #expect(tasksDismissedByNothingStandsOut(in: harness.document, state: harness.state) == 0)
+}
+
 @Test func nothingStandsOutDismissesAClosedPageAndLeavesTheOpenPage() throws {
     var harness = try beginReview(lines([
         "Home:",

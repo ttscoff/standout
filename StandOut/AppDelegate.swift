@@ -28,20 +28,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        autosavedDocumentURLs().isEmpty
+        if QuickEntryLaunch.background { return false }
+        return autosavedDocumentURLs().isEmpty
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installStandOutMenus()
+        QuickEntryReceiver.shared.start()
+        if QuickEntryPreferences.helperAtLogin {
+            QuickEntryLoginItem.apply(enabled: true)
+        }
+        if QuickEntryLaunch.background {
+            QuickEntryLaunch.hideDocumentWindows()
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(applicationDidUpdateForBackgroundLaunch(_:)),
+                name: NSApplication.didUpdateNotification,
+                object: nil
+            )
+            for name in [
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.didBecomeKeyNotification,
+                NSWindow.didBecomeMainNotification
+            ] {
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(applicationDidUpdateForBackgroundLaunch(_:)),
+                    name: name,
+                    object: nil
+                )
+            }
+        }
         // Let restoration claim a window first. If it does not, the autosaved list is still on disk.
         DispatchQueue.main.async {
             self.reopenAutosaveIfNothingOpened()
             installStandOutMenus()
+            QuickEntryLaunch.hideDocumentWindows()
         }
+    }
+
+    @objc private func applicationDidUpdateForBackgroundLaunch(_ notification: Notification) {
+        QuickEntryLaunch.hideDocumentWindows()
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         installStandOutMenus()
+        QuickEntryLaunch.revealWindowsForUser()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if QuickEntryLaunch.suppressesWindows {
+            QuickEntryLaunch.revealWindowsForUser()
+            return false
+        }
+        return true
     }
 
     private func reopenAutosaveIfNothingOpened() {
@@ -49,17 +89,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard controller.documents.isEmpty else { return }
         let urls = autosavedDocumentURLs()
         guard let url = urls.first else {
-            controller.newDocument(nil)
+            if QuickEntryLaunch.background {
+                if !QuickEntryReceiver.shared.hasRememberedDocument {
+                    _ = try? controller.openUntitledDocumentAndDisplay(false)
+                }
+            } else {
+                controller.newDocument(nil)
+            }
             return
         }
-        controller.reopenDocument(for: nil, withContentsOf: url, display: true) { document, _, error in
+        controller.reopenDocument(for: nil, withContentsOf: url, display: !QuickEntryLaunch.background) { document, _, error in
             if let error, document == nil {
                 NSApp.presentError(error)
             }
             if controller.documents.isEmpty {
-                controller.newDocument(nil)
+                if QuickEntryLaunch.background {
+                    if !QuickEntryReceiver.shared.hasRememberedDocument {
+                        _ = try? controller.openUntitledDocumentAndDisplay(false)
+                    }
+                } else {
+                    controller.newDocument(nil)
+                }
             }
             installStandOutMenus()
+            QuickEntryLaunch.hideDocumentWindows()
         }
     }
 }
@@ -73,6 +126,20 @@ func installStandOutMenus() {
     main.addItem(appItem)
     let appMenu = NSMenu(title: appName)
     appItem.submenu = appMenu
+    let quickEntry = appMenu.addItem(
+        withTitle: "Quick Entry",
+        action: #selector(QuickEntryCommands.showQuickEntry(_:)),
+        keyEquivalent: ""
+    )
+    quickEntry.target = QuickEntryCommands.shared
+    appMenu.addItem(.separator())
+    let settings = appMenu.addItem(
+        withTitle: "Settings…",
+        action: #selector(QuickEntryCommands.showSettings(_:)),
+        keyEquivalent: ","
+    )
+    settings.target = QuickEntryCommands.shared
+    appMenu.addItem(.separator())
     let updates = appMenu.addItem(
         withTitle: "Check for Updates…",
         action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
@@ -200,7 +267,7 @@ final class StandOutUpdates {
     private init() {}
 }
 
-private func autosavedDocumentURLs() -> [URL] {
+func autosavedDocumentURLs() -> [URL] {
     let directory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Autosave Information", isDirectory: true)
     let bundleID = Bundle.main.bundleIdentifier ?? "com.ttscoff.StandOut"

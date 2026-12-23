@@ -50,7 +50,7 @@ Search hides lines that do not match. It does not change the list.
 - **Back** returns to the page and leaves the task unfinished.
 - **End** leaves the review and returns to the notebook.
 
-**Nothing stands out** leaves the page. On a first look, if nothing on a closed page stands out, the unfinished tasks on that page are dismissed. They get an orange dot. The page you are still writing on is left as it is.
+**Nothing stands out** leaves the page. On a first look, if nothing on a closed page stands out, the unfinished tasks on that page are dismissed. They get an orange dot. The button says how many tasks will be dismissed. The page you are still writing on is left as it is.
 
 After the last page, the review returns to the first page that still has unfinished tasks. If the list is clear, the review says so.
 
@@ -61,6 +61,12 @@ A dismissed task stays on its page with an orange dot. **Re-enter** copies it to
 ## Editing several tasks
 
 **Edit** turns on checkboxes. The checkbox at the top of that column selects every task on the page. When any task is selected, that checkbox is checked, and clearing it deselects them. You can delete, check off, uncheck, copy, re-enter, or paste the checked tasks. Re-enter copies every selected task to the end of the list. Paste also accepts a TaskPaper list or a plain list with one task on each line. Undo and Redo are in the Edit menu.
+
+## Quick Entry
+
+**Quick Entry** opens a small panel from any app. Press Control-Option-Command-Space, or choose Quick Entry from the StandOut menu. Type a task and press Return. The task goes to the end of the open page in the notebook you were looking at. Paste several lines, or a TaskPaper list, and press Return to add them together. Indented notes stay with their task. Shift-Return adds a new line in the panel. Escape, or a click outside the panel, closes it without adding anything.
+
+A background helper keeps the shortcut available when StandOut is closed. StandOut stays in the background when you add a task. Settings, in the StandOut menu, changes the shortcut and turns off starting the helper at login.
 
 ## Download {#download}
 
